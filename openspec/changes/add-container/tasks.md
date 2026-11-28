@@ -24,51 +24,51 @@ not push an image; run `itb/check-public.sh` before every commit.
 
 ## 2. Health
 
-- [ ] 2.1 Add `quarkus-smallrye-health` and the readiness check `session-store` (D2; always `UP` until group 3
+- [x] 2.1 Add `quarkus-smallrye-health` and the readiness check `session-store` (D2; always `UP` until group 3
   gives it a store on disk). Verify: tests get `200` and `UP` from `/q/health/live` and `/q/health/ready`, and the
   existing tests of `/` (`getModuleDefinition`, `SmokeTest`) still pass, which shows `/q` does not collide.
-- [ ] 2.2 Document both endpoints and what readiness means in `README.md`. Verify: the started jar answers the two
+- [x] 2.2 Document both endpoints and what readiness means in `README.md`. Verify: the started jar answers the two
   documented `curl` commands as written (start it on a free port, stop it by its PID).
 
 ## 3. Sessions on disk
 
-- [ ] 3.1 Add the store on disk behind `SessionStore` (D5): `bridge.store.dir`, one file per session, atomic
+- [x] 3.1 Add the store on disk behind `SessionStore` (D5): `bridge.store.dir`, one file per session, atomic
   write under the session's lock, delete on `finalize`, the choice of store at start; `InMemorySessionStore`
   stays the default. Verify: `InMemorySessionStoreTest` runs against both stores and is green; new tests on a
   temporary directory cover write and reload of an interaction, a waiting receive, a buffered report and the order
   of arrival, nothing on disk after `finalize`, a completed interaction gone from the file, and two completions at
   once (requirements *A session is kept on disk*, *Sessions are loaded at start*, *What has ended is removed from
   disk*, *A completion is applied once*, *Sessions in memory by default*).
-- [ ] 3.2 Loading at start: a file that cannot be read is renamed and skipped, another `version` likewise, sessions
+- [x] 3.2 Loading at start: a file that cannot be read is renamed and skipped, another `version` likewise, sessions
   older than `bridge.store.max-age` are removed. Verify: tests with a cut-off file next to an intact one, and with
   a session dated eight days ago (requirements *A file the bridge cannot read*, *Old sessions are dropped at
   start*).
-- [ ] 3.3 A failed write: logged, served from memory, readiness `DOWN` until a write succeeds. Verify: a test with
+- [x] 3.3 A failed write: logged, served from memory, readiness `DOWN` until a write succeeds. Verify: a test with
   the directory made unwritable gets a `sessionId` from `initiate`, `503` from `/q/health/ready`, and `200` again
   after the directory is writable and another write happened (requirements *A write that fails*, *Readiness*).
-- [ ] 3.4 `Notifier` sends what is scheduled before it stops (D6). Verify: a test schedules a notification, stops
+- [x] 3.4 `Notifier` sends what is scheduled before it stops (D6). Verify: a test schedules a notification, stops
   the notifier, and the stub ITB has received it (requirement *Scheduled notifications are sent before a regular
   stop*).
-- [ ] 3.5 A restart in one test: build a session with a pending interaction over HTTP, re-create the store from
+- [x] 3.5 A restart in one test: build a session with a pending interaction over HTTP, re-create the store from
   the directory, complete the interaction, and check the stub ITB's `notifyForMessage` (same id, `since`,
   `callId`); the same for a waiting receive whose report arrives afterwards. Verify: the test is green and fails
   when the store directory is not set.
-- [ ] 3.6 Document in `README.md` what survives a restart and what does not, the file layout, and that the files
+- [x] 3.6 Document in `README.md` what survives a restart and what does not, the file layout, and that the files
   hold instructions and reports in clear text. Verify: the section names the three things that do not survive
   (requirement *What does not survive*).
 
 ## 4. Authentication
 
-- [ ] 4.1 Add `bridge.interactions.token` and `bridge.messaging.token` and the request filter (D7): `401` with
+- [x] 4.1 Add `bridge.interactions.token` and `bridge.messaging.token` and the request filter (D7): `401` with
   `WWW-Authenticate: Bearer` and a JSON `error`, constant-time comparison, the callback and health open, no token
   in a log line. Verify: tests in profiles with one, the other and both tokens (generated per run) cover every
   scenario of `specs/api-authentication/spec.md`, including an empty value and the log line of a refusal.
-- [ ] 4.2 `itb/env.sh`: a helper that adds the `Authorization` header when `BRIDGE_INTERACTIONS_TOKEN` or
+- [x] 4.2 `itb/env.sh`: a helper that adds the `Authorization` header when `BRIDGE_INTERACTIONS_TOKEN` or
   `BRIDGE_MESSAGING_TOKEN` is set; use it in `require_adapter`, `run-iua-person.sh` and `run-timeout.sh`; a
   refused request ends the script with a message that names `401`. Verify: `bash -n` on the three files; with the
   variables unset the requests are byte for byte those of today (compare with `curl --trace-ascii` against the jar
   on 8161, read only: `GET /getModuleDefinition` and `GET /interactions`); `.gitignore` has `.env`.
-- [ ] 4.3 Document authentication in `README.md` (what each token covers, what stays open and why, the
+- [x] 4.3 Document authentication in `README.md` (what each token covers, what stays open and why, the
   test-service registration in ITB's user interface and that ITB's REST API refuses it) and replace the paragraph
   *No authentication*. Verify: the documented `curl` with a token gets `200` and without it `401` from a jar
   started with a generated token on a free port (stopped by its PID).

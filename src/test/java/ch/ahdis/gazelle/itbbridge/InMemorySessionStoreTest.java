@@ -5,6 +5,7 @@ import ch.ahdis.gazelle.itbbridge.session.InMemorySessionStore;
 import ch.ahdis.gazelle.itbbridge.session.SessionStore;
 import ch.ahdis.gazelle.itbbridge.session.SessionStore.Interaction;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
@@ -25,10 +26,22 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The pending interactions of the session store (add-interaction-relay, design D2 and D7), without Quarkus. */
+/**
+ * The pending interactions of the session store (add-interaction-relay, design D2 and D7), without Quarkus.
+ * {@link FileSessionStoreContractTest} runs the same tests against the store on disk.
+ */
 class InMemorySessionStoreTest {
 
-    private final SessionStore store = new InMemorySessionStore();
+    SessionStore store;
+
+    SessionStore newStore() {
+        return new InMemorySessionStore();
+    }
+
+    @BeforeEach
+    void open() {
+        store = newStore();
+    }
 
     private static Map<String, String> inputs(String itbSession) {
         Map<String, String> inputs = new LinkedHashMap<>();

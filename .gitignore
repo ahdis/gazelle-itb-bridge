@@ -2,6 +2,8 @@
 target/
 
 # keys and tokens: never in this repository
+.env
+.env.*
 *.pem
 *.der
 *.jwt

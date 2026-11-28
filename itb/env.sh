@@ -37,20 +37,68 @@ adapter_for_itb() {  # [host-side URL]
   echo "${1:-$GAZELLE_SIM_ADAPTER}" | sed -E 's#//(127\.0\.0\.1|localhost)([:/]|$)#//host.docker.internal\2#'
 }
 
-# Stop unless the adapter answers. The scripts start nothing: whoever starts the bridge knows its PID.
+# curl to the adapter, with the token of one of the bridge's two APIs when that token is in the environment:
+#
+#   adapter_curl messaging|interactions <curl arguments>
+#
+# BRIDGE_MESSAGING_TOKEN is for the GITB operations (the scripts call getModuleDefinition only; ITB sends its
+# own header), BRIDGE_INTERACTIONS_TOKEN for /interactions. Unset or empty, which is the default, the request is
+# the one curl makes without this function. The header reaches curl through a file descriptor and not on its
+# command line, where the process list would show it; it is never printed. The Python reference adapter knows
+# no token and ignores the header.
+adapter_curl() {
+  local token=""
+  case "$1" in
+    messaging)    token=${BRIDGE_MESSAGING_TOKEN:-} ;;
+    interactions) token=${BRIDGE_INTERACTIONS_TOKEN:-} ;;
+    *) echo "adapter_curl: messaging or interactions, not '$1'" >&2; return 2 ;;
+  esac
+  shift
+  if [ -n "$token" ]; then
+    curl -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
+  else
+    curl "$@"
+  fi
+}
+
+# Stop unless the adapter answers. The scripts start nothing: whoever starts the bridge knows its container
+# or its PID.
 require_adapter() {
   local code
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$GAZELLE_SIM_ADAPTER/getModuleDefinition" || true)
+  code=$(adapter_curl messaging -s -o /dev/null -w '%{http_code}' --max-time 5 "$GAZELLE_SIM_ADAPTER/getModuleDefinition" || true)
   [ "$code" = 200 ] && return 0
+  if [ "$code" = 401 ]; then
+    cat >&2 <<MSG
+The adapter at $GAZELLE_SIM_ADAPTER refused GET /getModuleDefinition (401): it runs with a messaging token.
+Set BRIDGE_MESSAGING_TOKEN to that token in this script's environment. Nothing was started.
+MSG
+    exit 2
+  fi
   cat >&2 <<MSG
 No adapter at $GAZELLE_SIM_ADAPTER (GET /getModuleDefinition answered ${code:-nothing}). Nothing was started.
 
-Build and start the bridge, from the repository's directory, with JDK 25:
+Build the bridge with JDK 25 and start it as a container, from the repository's directory:
 
   mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install
-  java -jar target/quarkus-app/quarkus-run.jar          # http://127.0.0.1:8161
+  docker compose -f itb/docker-compose.bridge.yml up -d --build      # http://127.0.0.1:8161
+
+or start the jar instead of the container:
+
+  java -jar target/quarkus-app/quarkus-run.jar                       # http://127.0.0.1:8161
 
 or name another adapter: GAZELLE_SIM_ADAPTER=http://127.0.0.1:8160 $0
+MSG
+  exit 2
+}
+
+# Stop if the adapter refuses this script at /interactions: a bridge that runs with an interactions token.
+require_interactions() {
+  local code
+  code=$(adapter_curl interactions -s -o /dev/null -w '%{http_code}' --max-time 5 "$GAZELLE_SIM_ADAPTER/interactions" || true)
+  [ "$code" = 401 ] || return 0
+  cat >&2 <<MSG
+The adapter at $GAZELLE_SIM_ADAPTER refused GET /interactions (401): it runs with an interactions token.
+Set BRIDGE_INTERACTIONS_TOKEN to that token in this script's environment. Nothing was started.
 MSG
   exit 2
 }

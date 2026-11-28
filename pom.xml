@@ -57,6 +57,12 @@
       <artifactId>quarkus-rest-jackson</artifactId>
     </dependency>
 
+    <!-- GET /q/health/live and /q/health/ready (add-container, design D2) -->
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-smallrye-health</artifactId>
+    </dependency>
+
     <!-- the GITB REST JSON types and the MessagingService interface (design D1) -->
     <dependency>
       <groupId>eu.europa.ec.itb</groupId>

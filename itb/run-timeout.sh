@@ -12,6 +12,7 @@
 #   TIME_LIMIT=15         the script's limit, in seconds
 #   SKIP_IUA=1            do nothing and say so: the ch-iua simulator is private
 #   IUA_AS_SIM_WORK       (B)'s work directory, for the reference client's public JWK Set (run-iua-person.sh)
+#   BRIDGE_INTERACTIONS_TOKEN, BRIDGE_MESSAGING_TOKEN   the tokens of a bridge that runs with them (env.sh)
 #   ITB_URL, GAZELLE_SIM_ADAPTER, ITB_ORG_KEY, ITB_SYSTEM, ITB_ACTOR: env.sh
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -25,11 +26,12 @@ WORK=${IUA_AS_SIM_WORK:-/tmp/ch-iua-as-sim}
 CLIENT=ch-iua-reference-client
 
 require_adapter
+require_interactions
 require_simulator "ch-iua Authorization Server simulator (B)" "$IUA_AS_SIMULATOR_URL" "It is private; SKIP_IUA=1 leaves this run out."
 [ -f "$WORK/$CLIENT-jwks.json" ] || { echo "No $WORK/$CLIENT-jwks.json: (B) writes it when it starts; set IUA_AS_SIM_WORK to its work directory." >&2; exit 2; }
 JWKS=$(python3 -c 'import json,sys; print(json.dumps(json.dumps(json.load(open(sys.argv[1])))))' "$WORK/$CLIENT-jwks.json")
 
-pending() { curl -sS "$GAZELLE_SIM_ADAPTER/interactions?itbSession=$1" | python3 -c 'import sys, json; print(len(json.load(sys.stdin)))'; }
+pending() { adapter_curl interactions -sS "$GAZELLE_SIM_ADAPTER/interactions?itbSession=$1" | python3 -c 'import sys, json; print(len(json.load(sys.stdin)))'; }
 
 started=$(date +%s)
 session=$(itb_start <<EOF

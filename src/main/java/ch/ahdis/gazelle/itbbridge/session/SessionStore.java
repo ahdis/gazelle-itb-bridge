@@ -67,4 +67,12 @@ public interface SessionStore {
 
     /** Removes a pending interaction: of several callers with one id, one gets it. */
     Optional<Interaction> takeInteraction(String id);
+
+    /**
+     * Whether the store can take a session and keep it (add-container, design D2): always for sessions in memory;
+     * for sessions on disk, when they were loaded and the last write succeeded.
+     */
+    default boolean ready() {
+        return true;
+    }
 }

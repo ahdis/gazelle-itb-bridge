@@ -12,6 +12,7 @@ import org.jboss.logging.Logger;
 
 import java.time.Duration;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -37,6 +38,8 @@ public class Notifier {
     @ConfigProperty(name = "bridge.simulator.request-timeout")
     Duration requestTimeout;
 
+    static final Duration LONGEST_STOP = Duration.ofSeconds(8);
+
     private final ScheduledExecutorService executor = Executors.newScheduledThreadPool(2, runnable -> {
         Thread thread = new Thread(runnable, "bridge-notifier");
         thread.setDaemon(true);
@@ -48,7 +51,11 @@ public class Notifier {
             LOG.warnf("notify %s callId=%s: no Gitb-Reply-To known, report dropped", sessionId, callId);
             return;
         }
-        executor.schedule(() -> post(replyTo, sessionId, callId, report), delay.toMillis(), TimeUnit.MILLISECONDS);
+        try {
+            executor.schedule(() -> post(replyTo, sessionId, callId, report), delay.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            LOG.errorf("notify %s callId=%s: the bridge is stopping, report dropped", sessionId, callId);
+        }
     }
 
     private void post(String replyTo, String sessionId, String callId, TAR report) {
@@ -72,8 +79,23 @@ public class Notifier {
         return text.length() <= length ? text : text.substring(0, length);
     }
 
+    /**
+     * A regular stop sends what is scheduled first (add-container, design D6): a completion that was answered 200
+     * is already gone from the session store, so its notification must not be dropped with the process. Nothing
+     * new is accepted; what is scheduled runs after its delay, and the stop waits for it, at most
+     * {@link #LONGEST_STOP}, which is inside Docker's ten seconds between SIGTERM and SIGKILL.
+     */
     @PreDestroy
     void stop() {
-        executor.shutdownNow();
+        executor.shutdown();
+        Duration wait = delay.plus(requestTimeout).plusSeconds(1);
+        try {
+            if (!executor.awaitTermination(Math.min(wait.toMillis(), LONGEST_STOP.toMillis()), TimeUnit.MILLISECONDS)) {
+                LOG.errorf("stopped with %d notification(s) not sent", executor.shutdownNow().size());
+            }
+        } catch (InterruptedException e) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 }

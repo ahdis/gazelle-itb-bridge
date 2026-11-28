@@ -18,6 +18,12 @@
 #                         reference client there when it starts (the public JWK Set for the onboarding and the
 #                         key file iua-client.py signs with). This script reads the first and passes the path
 #                         of the second on; it copies neither.
+#   RESTART_BEFORE_ACK    the name of the bridge's container: once the acknowledgement is pending, restart
+#                         that one container (docker restart <name>, nothing else), wait until the bridge is
+#                         ready again, and go on only if the same interaction is still listed. A bridge that
+#                         keeps its sessions on disk passes; one with sessions in memory does not, and the
+#                         script says that the interaction is gone. run-restart.sh is the run that sets it.
+#   BRIDGE_INTERACTIONS_TOKEN, BRIDGE_MESSAGING_TOKEN   the tokens of a bridge that runs with them (env.sh)
 #   ITB_URL, GAZELLE_SIM_ADAPTER, ITB_ORG_KEY, ITB_SYSTEM, ITB_ACTOR: env.sh
 #
 # Needs: the ch-oidc test realm (8091) and (B) (8102), both from private repositories, the adapter, and ITB
@@ -37,6 +43,7 @@ CLIENT=ch-iua-reference-client
 CLIENT_LOG="$ITB_OUT/iua-person-client.log"
 
 require_adapter
+if [ "$FLAG" = delegateInteractions ]; then require_interactions; fi
 [ -f "$IUA/iua-client.py" ] || { echo "No iua-client.py in '$IUA': set CH_IUA_SIMULATOR to a checkout of ch-iua-simulator (private), or SKIP_IUA=1." >&2; exit 2; }
 require_simulator "ch-iua Authorization Server simulator (B)" "$IUA_AS_SIMULATOR_URL" "It is private; SKIP_IUA=1 leaves this run out."
 [ -f "$WORK/$CLIENT-jwks.json" ] || { echo "No $WORK/$CLIENT-jwks.json: (B) writes it when it starts; set IUA_AS_SIM_WORK to its work directory." >&2; exit 2; }
@@ -52,26 +59,57 @@ EOF
 )
 echo "ITB session $session"
 
-issuer=""
-if [ "$FLAG" = delegateInteractions ]; then
-  # the person reads the instruction in the pending acknowledgement, then acknowledges it
-  for _ in $(seq 1 30); do
-    read -r interaction issuer < <(curl -sS "$GAZELLE_SIM_ADAPTER/interactions?itbSession=$session" | python3 -c '
+stop_session() { echo '{"session":["'"$session"'"]}' | itb_post /tests/stop > /dev/null || true; }
+
+# The pending acknowledgement of this session at the adapter: "<id> <issuer>", or nothing.
+pending_acknowledgement() {
+  adapter_curl interactions -sS "$GAZELLE_SIM_ADAPTER/interactions?itbSession=$session" | python3 -c '
 import sys, json, re
 for it in json.load(sys.stdin):
     if it.get("interaction") == "acknowledge":
         m = re.search(r"\(issuer (\S+);", it.get("instruction", ""))
-        print(it["id"], m.group(1) if m else ""); break') || true
+        print(it["id"], m.group(1) if m else ""); break'
+}
+
+issuer=""
+if [ "$FLAG" = delegateInteractions ]; then
+  # the person reads the instruction in the pending acknowledgement, then acknowledges it
+  for _ in $(seq 1 30); do
+    read -r interaction issuer < <(pending_acknowledgement) || true
     [ -n "$issuer" ] && break
     sleep 1
   done
   if [ -z "$issuer" ]; then
     echo "No pending acknowledgement at $GAZELLE_SIM_ADAPTER/interactions for this session." >&2
     echo "Does ITB's parameter GazelleSimAdapter point at this adapter? (itb/use-adapter.sh)" >&2
-    echo '{"session":["'"$session"'"]}' | itb_post /tests/stop > /dev/null || true
+    stop_session
     exit 1
   fi
-  curl -sS -f -X POST "$GAZELLE_SIM_ADAPTER/interactions/$interaction" -d '{}' > /dev/null
+  if [ -n "${RESTART_BEFORE_ACK:-}" ]; then
+    # the bridge is restarted while the person has not acknowledged yet; ITB waits and knows nothing of it
+    echo "pending at the adapter: interaction $interaction; restarting the container $RESTART_BEFORE_ACK"
+    docker restart "$RESTART_BEFORE_ACK" > /dev/null || { stop_session; exit 1; }
+    ready=""
+    for _ in $(seq 1 60); do
+      code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$GAZELLE_SIM_ADAPTER/q/health/ready" || true)
+      [ "$code" = 200 ] && { ready=1; break; }
+      sleep 1
+    done
+    if [ -z "$ready" ]; then
+      echo "The adapter at $GAZELLE_SIM_ADAPTER is not ready 60 s after the restart (GET /q/health/ready)." >&2
+      stop_session
+      exit 1
+    fi
+    read -r after _ < <(pending_acknowledgement) || true
+    if [ "${after:-}" != "$interaction" ]; then
+      echo "The interaction is gone after the restart: $interaction was pending before it, ${after:-none} is after it." >&2
+      echo "Does the bridge keep its sessions on disk (bridge.store.dir, BRIDGE_STORE_DIR in the container)?" >&2
+      stop_session
+      exit 1
+    fi
+    echo "restarted and ready; the same interaction is listed after the restart ($after)"
+  fi
+  adapter_curl interactions -sS -f -X POST "$GAZELLE_SIM_ADAPTER/interactions/$interaction" -d '{}' > /dev/null
   echo "acknowledged at the adapter (interaction $interaction)"
 else
   # skipped: wait for (B)'s issuer to appear in the session log

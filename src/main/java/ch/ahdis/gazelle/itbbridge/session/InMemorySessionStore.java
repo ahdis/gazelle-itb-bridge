@@ -1,7 +1,6 @@
 package ch.ahdis.gazelle.itbbridge.session;
 
 import ch.ahdis.gazelle.itbbridge.report.ReceivedReport;
-import jakarta.enterprise.context.ApplicationScoped;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -18,33 +17,90 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Sessions in memory: gone with the process. */
-@ApplicationScoped
+/**
+ * Sessions in memory: gone with the process, unless a {@link Journal} is told of every change
+ * ({@link FileSessionStore}). Which store the application uses is decided in {@link SessionStores}.
+ */
 public class InMemorySessionStore implements SessionStore {
+
+    /**
+     * Told of every change of a session, under that session's lock: two calls for one session never overlap and
+     * come in the order of the changes (add-container, design D5).
+     */
+    interface Journal {
+
+        void changed(State state);
+
+        void removed(String sessionId);
+    }
+
+    /** A pending interaction and its place in the order of arrival over all sessions. */
+    record Held(long arrival, Interaction interaction) {
+    }
+
+    /** All of one session, as it is after a change. */
+    record State(Session session, Instant created, List<String> waiting, List<ReceivedReport> reports,
+                 List<Held> interactions) {
+    }
 
     private static final class Entry {
         final Session session;
+        final Instant created;
         final Deque<String> waiting = new ArrayDeque<>();
         final Deque<ReceivedReport> reports = new ArrayDeque<>();
         /** Pending interactions, apart from the waiting receives: never paired with a report. */
         final List<Held> interactions = new ArrayList<>();
+        /** Set under the entry's lock when the session is removed: nothing is journalled for it afterwards. */
+        boolean removed;
 
-        Entry(Session session) {
+        Entry(Session session, Instant created) {
             this.session = session;
+            this.created = created;
         }
     }
 
-    /** A pending interaction and its place in the order of arrival over all sessions. */
-    private record Held(long arrival, Interaction interaction) {
-    }
+    private static final Journal NONE = new Journal() {
+        @Override
+        public void changed(State state) {
+        }
+
+        @Override
+        public void removed(String sessionId) {
+        }
+    };
 
     private final Map<String, Entry> sessions = new ConcurrentHashMap<>();
     private final AtomicLong arrivals = new AtomicLong();
+    private final Journal journal;
+
+    public InMemorySessionStore() {
+        this(NONE);
+    }
+
+    InMemorySessionStore(Journal journal) {
+        this.journal = journal;
+    }
+
+    /** Puts back a session as it was journalled; the order of arrival continues after the highest one restored. */
+    void restore(State state) {
+        Entry entry = new Entry(state.session(), state.created());
+        entry.waiting.addAll(state.waiting());
+        entry.reports.addAll(state.reports());
+        entry.interactions.addAll(state.interactions());
+        for (Held held : state.interactions()) {
+            arrivals.accumulateAndGet(held.arrival(), Math::max);
+        }
+        sessions.put(state.session().id(), entry);
+    }
 
     @Override
     public String create(String replyTo, String itbSession) {
         String id = UUID.randomUUID().toString();
-        sessions.put(id, new Entry(new Session(id, replyTo, itbSession)));
+        Entry entry = new Entry(new Session(id, replyTo, itbSession), Instant.now());
+        synchronized (entry) {
+            sessions.put(id, entry);
+            changed(entry);
+        }
         return id;
     }
 
@@ -55,8 +111,12 @@ public class InMemorySessionStore implements SessionStore {
 
     @Override
     public void remove(String sessionId) {
-        if (sessionId != null) {
-            sessions.remove(sessionId);
+        Entry entry = sessionId == null ? null : sessions.remove(sessionId);
+        if (entry != null) {
+            synchronized (entry) {
+                entry.removed = true;
+                journal.removed(sessionId);
+            }
         }
     }
 
@@ -65,7 +125,9 @@ public class InMemorySessionStore implements SessionStore {
         return entry(sessionId).map(entry -> {
             synchronized (entry) {
                 entry.waiting.add(callId == null ? "" : callId);
-                return pair(entry);
+                List<Delivery> deliveries = pair(entry);
+                changed(entry);
+                return deliveries;
             }
         }).orElse(List.of());
     }
@@ -75,7 +137,9 @@ public class InMemorySessionStore implements SessionStore {
         return entry(sessionId).map(entry -> {
             synchronized (entry) {
                 entry.reports.add(report);
-                return pair(entry);
+                List<Delivery> deliveries = pair(entry);
+                changed(entry);
+                return deliveries;
             }
         });
     }
@@ -91,6 +155,7 @@ public class InMemorySessionStore implements SessionStore {
                         replyTo == null || replyTo.isBlank() ? entry.session.replyTo() : replyTo, Instant.now(),
                         Collections.unmodifiableMap(new LinkedHashMap<>(inputs)));
                 entry.interactions.add(new Held(arrivals.incrementAndGet(), interaction));
+                changed(entry);
                 return interaction;
             }
         });
@@ -122,6 +187,7 @@ public class InMemorySessionStore implements SessionStore {
                     Interaction interaction = held.next().interaction();
                     if (interaction.id().equals(id)) {
                         held.remove();
+                        changed(entry);
                         return Optional.of(interaction);
                     }
                 }
@@ -132,6 +198,14 @@ public class InMemorySessionStore implements SessionStore {
 
     private Optional<Entry> entry(String sessionId) {
         return sessionId == null ? Optional.empty() : Optional.ofNullable(sessions.get(sessionId));
+    }
+
+    /** Called under the entry's lock, after the change. A session that was removed meanwhile stays removed. */
+    private void changed(Entry entry) {
+        if (journal != NONE && !entry.removed) {
+            journal.changed(new State(entry.session, entry.created, List.copyOf(entry.waiting),
+                    List.copyOf(entry.reports), List.copyOf(entry.interactions)));
+        }
     }
 
     /** While both sides have one, the head of each makes a pair. Called under the entry's lock. */

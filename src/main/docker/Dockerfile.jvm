@@ -1,0 +1,43 @@
+# The image of gazelle-itb-bridge, over the output of the Maven build (target/quarkus-app). Build first, with
+# JDK 25, from the repository's directory:
+#
+#   mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install
+#   docker compose -f itb/docker-compose.bridge.yml build
+#
+# or, without compose:
+#
+#   docker build -f src/main/docker/Dockerfile.jvm -t ghcr.io/ahdis/gazelle-itb-bridge:0.1.0-SNAPSHOT .
+#
+# The Maven build never builds an image; the name says where one would be published, and nothing is pushed.
+#
+# The base image is public (no registry login), JDK 25, and runs as uid 185. Every setting of the bridge is an
+# environment variable (bridge.public-url is BRIDGE_PUBLIC_URL); no file needs to be mounted, and the image
+# holds no secret: the two optional tokens come from the environment of the container.
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24
+
+# Inside a container the loopback is the container's own: listen on all interfaces, and let whoever publishes
+# the port decide who reaches it (the compose file: the host's loopback only).
+# Sessions are kept in a directory, so that they survive a restart of the container; it is a volume.
+ENV LANGUAGE='en_US:en' \
+    QUARKUS_HTTP_HOST=0.0.0.0 \
+    BRIDGE_STORE_DIR=/var/lib/gazelle-itb-bridge
+
+USER root
+RUN mkdir -p /var/lib/gazelle-itb-bridge && chown 185:0 /var/lib/gazelle-itb-bridge && chmod 700 /var/lib/gazelle-itb-bridge
+USER 185
+
+# Four layers, the one that changes with the code last but one and small
+COPY --chown=185 target/quarkus-app/lib/ /deployments/lib/
+COPY --chown=185 target/quarkus-app/*.jar /deployments/
+COPY --chown=185 target/quarkus-app/app/ /deployments/app/
+COPY --chown=185 target/quarkus-app/quarkus/ /deployments/quarkus/
+
+EXPOSE 8161
+VOLUME /var/lib/gazelle-itb-bridge
+
+# Healthy when the bridge is ready: it can take a session and keep it
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8161/q/health/ready || exit 1
+
+# One process, PID 1, which gets SIGTERM itself. JVM options: JAVA_TOOL_OPTIONS.
+ENTRYPOINT ["java", "-jar", "/deployments/quarkus-run.jar"]

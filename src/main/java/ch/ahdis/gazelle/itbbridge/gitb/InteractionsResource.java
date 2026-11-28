@@ -31,8 +31,9 @@ import java.util.Set;
 
 /**
  * The interaction relay (capability interaction-relay): the delegated interact steps the bridge holds, listed and
- * completed over the bridge's own API, which ITB's REST API cannot do. No authentication: whoever reaches the port
- * can read every pending instruction and complete any pending step (design D9).
+ * completed over the bridge's own API, which ITB's REST API cannot do. Without {@code bridge.interactions.token}
+ * there is no authentication: whoever reaches the port can read every pending instruction and complete any pending
+ * step (design D9; the token: add-container, design D7).
  */
 @Path("/interactions")
 @Produces(MediaType.APPLICATION_JSON)

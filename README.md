@@ -5,7 +5,8 @@ and waits for a Gazelle Simulation Service API simulator through the bridge, and
 it, so that a script can complete over HTTP what ITB's REST API cannot. Later, possibly, Gazelle validators as ITB
 validation services.
 
-Quarkus 3.31.4, JDK 25. Status: phase 3, **the bridge is the adapter ITB uses by default**. The messaging half
+Quarkus 3.31.4, JDK 25. Status: phase 4, **the bridge is the adapter ITB uses by default, and runs as a container
+or as a jar**. The messaging half
 (phase 1, change `add-simulation-messaging`, archived): setup, resume, the wait for the report, and the
 SimulationReport as a GITB TAR, specified in
 [openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), with the reasons in
@@ -16,7 +17,12 @@ delegated `interact` step is held, listed and completed over [`/interactions`](#
 [design.md](openspec/changes/archive/2026-11-28-add-interaction-relay/design.md). The acceptance net (phase 3,
 change `add-test-suite-and-switch`, archived): the test suite, the ITB setup and the scripts that run it are in
 [`itb/`](#testing-against-itb), specified in [openspec/specs/acceptance-net/spec.md](openspec/specs/acceptance-net/spec.md)
-with its [design.md](openspec/changes/archive/2026-11-28-add-test-suite-and-switch/design.md). How each phase did against ITB is in [acceptance.md](acceptance.md).
+with its [design.md](openspec/changes/archive/2026-11-28-add-test-suite-and-switch/design.md). The container
+(phase 4, change `add-container`): an image and a compose file, [health endpoints](#health),
+[sessions that survive a restart](#sessions-over-a-restart) and [optional tokens](#authentication), specified in
+the change's specs under [openspec/changes/add-container/](openspec/changes/add-container/) with its
+[design.md](openspec/changes/add-container/design.md) until it is archived. How each phase did against ITB is in
+[acceptance.md](acceptance.md).
 
 The bridge is a port of the Python adapter `gazelle-sim-adapter.py` in the private repository `maestro-tutorial`.
 That adapter stays there, on port 8160, as a readable reference and to compare with; it is no longer what ITB
@@ -26,18 +32,63 @@ An ahdis learning project, not agreed with the ITB team or Kereval.
 
 ## Build and start
 
-System `mvn` and JDK 25. The artifacts resolve from Maven Central (`eu.europa.ec.itb:gitb-types-model` 1.30.0) and
-the public Gazelle Nexus (`net.ihe.gazelle:simulation-jaxrs-api` 0.3.0), without credentials.
+System `mvn` and JDK 25 build it. The artifacts resolve from Maven Central (`eu.europa.ec.itb:gitb-types-model`
+1.30.0) and the public Gazelle Nexus (`net.ihe.gazelle:simulation-jaxrs-api` 0.3.0), without credentials.
 
 ```bash
 export JAVA_HOME=/opt/homebrew/Cellar/openjdk/25/libexec/openjdk.jdk/Contents/Home
 mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install   # with the tests
-$JAVA_HOME/bin/java -jar target/quarkus-app/quarkus-run.jar                      # http://127.0.0.1:8161
-curl -s http://127.0.0.1:8161/getModuleDefinition
 ```
 
-The tests need neither ITB nor a simulator: they play ITB against the bridge, with a stub simulator and a stub of
-ITB's callback, and check the bridge's JSON against ITB's OpenAPI documents (`gitb-types-specs`).
+The tests need neither ITB nor a simulator nor Docker: they play ITB against the bridge, with a stub simulator and
+a stub of ITB's callback, and check the bridge's JSON against ITB's OpenAPI documents (`gitb-types-specs`).
+
+**As a container** (Docker with compose), from the output of that build:
+
+```bash
+docker compose -f itb/docker-compose.bridge.yml up -d --build      # http://127.0.0.1:8161
+curl -s http://127.0.0.1:8161/getModuleDefinition
+curl -s http://127.0.0.1:8161/q/health/ready
+docker compose -f itb/docker-compose.bridge.yml down               # add -v to drop the sessions
+```
+
+The image is built by [src/main/docker/Dockerfile.jvm](src/main/docker/Dockerfile.jvm) over `target/quarkus-app`,
+on the public base image `registry.access.redhat.com/ubi9/openjdk-25-runtime` (JDK 25, uid 185, no registry
+login). Its name is `ghcr.io/ahdis/gazelle-itb-bridge:<Maven version>`, which says where it would be published:
+nothing is pushed, and there is no CI workflow. The Maven build never builds an image, with or without
+`-Dquarkus.container-image.build=false`: `pom.xml` has no container-image extension.
+
+[itb/docker-compose.bridge.yml](itb/docker-compose.bridge.yml) is a compose project of its own
+(`gazelle-itb-bridge-adapter`), so starting, rebuilding or removing the bridge touches no container or volume of an
+ITB. It publishes the port on the host's loopback only, keeps the sessions in a volume, sets the
+[loopback host](#who-reaches-what) and passes the two [tokens](#authentication) through from the environment.
+
+| Variable of the compose command | Default | |
+|---|---|---|
+| `BRIDGE_PORT` | `8161` | the host port, on `127.0.0.1`; also the port of the callback URL handed to a simulator |
+| `COMPOSE_PROJECT_NAME` | `gazelle-itb-bridge-adapter` | another name for a second bridge; the container is `<project>-bridge-1` |
+| `BRIDGE_TAG` | `0.1.0-SNAPSHOT` | the image tag |
+| `BRIDGE_INTERACTIONS_TOKEN`, `BRIDGE_MESSAGING_TOKEN` | empty | the [tokens](#authentication); empty is no authentication |
+
+A second bridge next to one that holds 8161:
+`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-second BRIDGE_PORT=8162 docker compose -f itb/docker-compose.bridge.yml up -d`,
+and `itb/use-adapter.sh http://127.0.0.1:8162` to point ITB at it.
+
+**As a jar**, without Docker:
+
+```bash
+$JAVA_HOME/bin/java -jar target/quarkus-app/quarkus-run.jar                      # http://127.0.0.1:8161
+```
+
+The jar and the container are the same application with other defaults: the jar listens on `127.0.0.1` and keeps
+its sessions in memory; the container listens on all its interfaces behind a port published on the host's loopback,
+keeps its sessions in a volume, and calls the host for loopback addresses. Only one of them can hold 8161, and the
+container comes back after a reboot (`restart: unless-stopped`): if the jar cannot bind, look for the container.
+
+**Linux is not verified.** The container was run on Docker Desktop for macOS, where `host.docker.internal` reaches
+whatever the host has bound to `127.0.0.1`. On Linux that name is the Docker bridge's address, from which a
+simulator bound to `127.0.0.1` is not reachable, nor a port published on `127.0.0.1`. Run the jar there, or the
+container with host networking, until somebody has tested it.
 
 ## Testing against ITB
 
@@ -116,8 +167,9 @@ curl -s -X POST 'http://127.0.0.1:8161/interactions/<id>' -d '{}'  # {} ; ITB's 
 - An id that is not pending, because it was completed, its session was finalized or it never existed, gets `404`
   with `{"error": "no such pending interaction"}`. An interaction is completed at most once.
 - A pending interaction goes with its session: ITB ends the step on the step's `timeout` without telling the
-  bridge, and the `finalize` that follows drops it. The bridge has no timeout of its own, and pending interactions
-  are in memory.
+  bridge, and the `finalize` that follows drops it. The bridge has no timeout of its own. Pending interactions are
+  in memory, and also on disk when the bridge [keeps its sessions there](#sessions-over-a-restart): then a restart
+  of the bridge does not lose one.
 
 Where a caller used to the Python adapter gets something else:
 
@@ -129,27 +181,145 @@ Where a caller used to the Python adapter gets something else:
 - **A posted `completed`** is left out: the bridge's own `completed` = `true` is the only one. The Python adapter
   sends both.
 
-**No authentication.** Whoever reaches the port can read every pending instruction and complete any pending step:
-`GET /interactions` hands out the ids. That is acceptable on loopback, which is the default bind address, and not on
-a network; a `quarkus.http.host` other than loopback exposes it, and the GITB operations and the simulator callback
-with it. Authentication is planned with hosting (phase 4).
+With `bridge.interactions.token` set, both requests need `Authorization: Bearer <token>`; see
+[Authentication](#authentication).
+
+## Health
+
+```bash
+curl -s http://127.0.0.1:8161/q/health/live     # {"status": "UP", "checks": []}
+curl -s http://127.0.0.1:8161/q/health/ready    # {"status": "UP", "checks": [{"name": "session-store", "status": "UP"}]}
+```
+
+- `GET /q/health/live` answers `200` with `"status": "UP"` while the process serves requests.
+- `GET /q/health/ready` answers `200` with `UP` when the bridge can take a session and keep it: with sessions in
+  memory always; with [sessions on disk](#sessions-over-a-restart) when they were loaded and the last write to the
+  directory succeeded. Otherwise `503` with `DOWN`, until a write succeeds again.
+- ITB and the simulators are not part of readiness. The bridge learns a simulator's address with each `send` and
+  ITB's with each `initiate`; one that is down fails that step, with a report that says so, and is somebody else's
+  to fix.
+- Neither needs a token. The image's `HEALTHCHECK` and the compose file ask readiness inside the container, so
+  `docker ps` shows `healthy` only for a bridge that is ready.
+
+## Sessions over a restart
+
+With `bridge.store.dir` set, the bridge keeps every session in that directory and loads what it finds there when
+it starts. The container image sets it (`BRIDGE_STORE_DIR=/var/lib/gazelle-itb-bridge`, a volume in the compose
+file); the jar does not, and keeps its sessions in memory as before.
+
+**What survives a restart:**
+
+- the session: its id, ITB's reply address and ITB's session id, so that `finalize`, a simulator's callback and a
+  completion still find it;
+- a pending interaction, with the same `id`, `since` and inputs, in the same place in the order of arrival: a
+  person who has not acknowledged yet does so after the restart, and ITB, which waits for `notifyForMessage` and
+  knows nothing of the restart, goes on ([`itb/run-restart.sh`](itb/README.md#the-restart-run) shows it);
+- a `receive` that waits for a report, and a report that arrived before its `receive`: the TAR is the one it would
+  have been without the restart;
+- on a regular stop (`SIGTERM`, `docker stop`), the notifications that are already scheduled: they are sent before
+  the process exits, within eight seconds.
+
+**What does not:**
+
+1. **A `send` in flight.** ITB's call is cut when the bridge stops, and that step fails in ITB.
+2. **A report a simulator posts while the bridge is down.** The simulator gets a connection error and the bridge
+   never sees the report; the `receive` then waits until ITB's own timeout. Whether a simulator tries again is its
+   matter.
+3. **A notification after a kill** (`SIGKILL`, power). A completed interaction or a delivered report is taken off
+   the disk before ITB is notified, so that nothing is ever delivered twice; a process that is killed in the half
+   second between the two has lost that one notification.
+
+None of the three damages the session: it is loaded as it was last written.
+
+**The files.** One per session, `<session id>.json`, written whole after every change of that session (to a
+temporary file that is moved over the old one, so a file is the old state or the new) and deleted on `finalize`:
+
+```json
+{"version": 1, "id": "…", "replyTo": "…", "itbSession": "…", "created": "2026-11-28T20:00:00Z",
+ "waiting": ["c1"], "reports": ["<a buffered report, as text>"],
+ "interactions": [{"id": "…", "callId": "c2", "replyTo": "…", "since": "…", "arrival": 7, "inputs": {"…": "…"}}]}
+```
+
+- **They hold instructions and reports in clear text**, and either may contain a token of a test system. The
+  directory is made with mode 700 and the files with 600; nothing is encrypted. Treat the volume as you treat
+  ITB's database, which holds the same.
+- When the bridge starts, a file it cannot read (cut off, another `version`, a session id that is not its name) is
+  renamed to `<name>.corrupt`, logged at `ERROR` and skipped; the other sessions load. Sessions created more than
+  `bridge.store.max-age` ago (24 hours) are deleted: ITB did not finalize them and will not. A file of any other
+  name is ignored.
+- A write that fails is logged at `ERROR`, the request is served from memory, and
+  [readiness](#health) is `DOWN` until a write succeeds.
+- One bridge per directory. Sessions do not move between the jar's memory and a container's volume.
+
+## Authentication
+
+Off by default: without the two tokens every request is answered, whatever `Authorization` header it carries. That
+is acceptable on loopback, which is where the jar listens and where the compose file publishes the container's
+port, and not on a network.
+
+| Setting | Environment variable | Protects |
+|---|---|---|
+| `bridge.interactions.token` | `BRIDGE_INTERACTIONS_TOKEN` | the interaction relay: `GET /interactions` and `POST /interactions/{id}` |
+| `bridge.messaging.token` | `BRIDGE_MESSAGING_TOKEN` | the seven GITB operations: `getModuleDefinition`, `initiate`, `beginTransaction`, `send`, `receive`, `endTransaction`, `finalize` |
+
+```bash
+curl -s -H "Authorization: Bearer $BRIDGE_INTERACTIONS_TOKEN" http://127.0.0.1:8161/interactions    # 200
+curl -s -i http://127.0.0.1:8161/interactions       # 401, WWW-Authenticate: Bearer, {"error": "…"}
+```
+
+- With a token set, its API answers only a request with `Authorization: Bearer <token>`. Any other request gets
+  `401` with `WWW-Authenticate: Bearer` and a JSON `error`, and has no effect: nothing is listed, completed or sent
+  on. The refusal is logged with method and path, never with a header value.
+- **Two tokens, because they are two parties.** Whoever completes interactions (a vendor's script) cannot drive
+  simulators as ITB, and the other way round. Each opens its own API only; either can be set without the other.
+- **The tokens come from the environment**, never from a file in this repository; an empty value is no token. The
+  compose file passes them through and holds no value. Generate one outside the repository, for example
+  `openssl rand -hex 32`. Whoever controls Docker on the host can read them with `docker inspect`.
+- **What stays open, in every configuration:**
+  - the simulator callback, `POST /simulation/v1/report?session=<id>`. A simulator posts to the callback URL it was
+    given and has no credentials to send. What guards it is the session id in the URL: a random UUID that only
+    the simulator of that session was given. Who knows it can post one report for that one session.
+  - `/q/health/live` and `/q/health/ready`.
+- The run scripts in `itb/` send the tokens when `BRIDGE_INTERACTIONS_TOKEN` or `BRIDGE_MESSAGING_TOKEN` is in
+  their environment ([itb/README.md](itb/README.md#the-tokens)).
+
+**ITB and the messaging token.** ITB 1.30.0 sends a configured HTTP header to a messaging service that is
+registered as a *test service* of its domain, on all seven operations. The test suite does not change: its handler
+is still `$DOMAIN{GazelleSimAdapter}`. The registration is a step in ITB's user interface, once per instance:
+
+1. As an administrator: *Domain management* → the domain → the parameter `GazelleSimAdapter` → mark it as a test
+   service, type *Messaging*, API **REST**, authentication by **HTTP header**, name `Authorization`, value
+   `Bearer <the messaging token>`.
+2. `itb/use-adapter.sh` still works on it: it changes the address and leaves the header.
+
+ITB's REST API cannot make that registration: `PUT /api/rest/configure/service` with `"apiType": "rest"` answers
+`400`, error 523, *Only services with a SOAP API are currently supported*. ITB stores the header value encrypted.
+
+A hosted bridge needs more than the tokens: TLS in front of it, both tokens set, and that registration.
 
 ## Configuration
 
-`src/main/resources/application.properties`; override with `-D<key>=<value>` or an environment variable.
+`src/main/resources/application.properties`; override with `-D<key>=<value>` or an environment variable. A token
+belongs in the environment only.
 
 | Key | Default | |
 |---|---|---|
-| `quarkus.http.host` | `127.0.0.1` | bind address; there is no authentication on either API, so loopback by default |
+| `quarkus.http.host` | `127.0.0.1` | bind address; without the tokens there is no authentication on either API, so loopback by default. The image sets `0.0.0.0` |
 | `quarkus.http.port` | `8161` | |
 | `bridge.public-url` | `http://127.0.0.1:${quarkus.http.port}` | how a simulator reaches the bridge for its callback; a trailing `/` is removed |
 | `bridge.loopback-host` | none | for a bridge in a container: the host at which the bridge's own calls to `127.0.0.1`, `localhost` or `[::1]` are made instead (simulator setup and resume, `notifyForMessage`); what is passed on (callback URL, simulation parameters) is not rewritten. Unset: every URL as it is |
 | `bridge.default-timeout-seconds` | `120` | `timeoutSeconds` of a setup whose step gives none |
 | `bridge.simulator.request-timeout` | `30s` | how long a simulator may take to answer setup or resume |
 | `bridge.notify-delay` | `500ms` | `notifyForMessage` is sent this long after a receive and a report were paired |
+| `bridge.store.dir` | none | the directory of the [sessions on disk](#sessions-over-a-restart); unset, sessions are in memory. The image sets `/var/lib/gazelle-itb-bridge` |
+| `bridge.store.max-age` | `24h` | sessions on disk created longer ago are removed when the bridge starts |
+| `bridge.interactions.token` | none | the bearer token of `/interactions`; unset or empty, no [authentication](#authentication) there |
+| `bridge.messaging.token` | none | the bearer token of the seven GITB operations; unset or empty, no authentication there |
 
 `-Dquarkus.log.category.\"ch.ahdis.gazelle.itbbridge.reports\".level=DEBUG` logs every report body as it arrives.
-Sessions and their pending interactions are in memory.
+
+In a container every setting is an environment variable, named after the key in the MicroProfile Config way:
+`bridge.public-url` is `BRIDGE_PUBLIC_URL`, `quarkus.http.port` is `QUARKUS_HTTP_PORT`. No file needs to be mounted.
 
 ## Working with OpenSpec
 
