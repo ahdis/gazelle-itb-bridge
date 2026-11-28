@@ -72,6 +72,18 @@ ITB <--notifyForMessage (TAR)---------- bridge <--SimulationReport-------- simul
 - **A simulator to the bridge**: the callback `<bridge.public-url>/simulation/v1/report?session=<id>` the bridge
   hands it with the setup. `bridge.public-url` must be an address the simulator can reach.
 
+**A bridge in a container** cannot reach the host's loopback as `127.0.0.1`: there that is the container itself.
+The addresses it is given do name the host's loopback, though: ITB's simulator parameters
+(`http://127.0.0.1:8081`) and ITB's `Gitb-Reply-To` (`http://localhost:8080/itbsrv/api/gitb`). With
+`bridge.loopback-host` set (`BRIDGE_LOOPBACK_HOST=host.docker.internal` in
+[itb/docker-compose.bridge.yml](itb/docker-compose.bridge.yml)), the bridge sends every request of its own whose
+host is `127.0.0.1`, `localhost` or `[::1]` to that host instead, with scheme, port, path and query as they were, and
+logs the address it calls. That is the simulator's setup and resume and `notifyForMessage`, and nothing else: what
+the bridge passes on stays as it is, so the callback URL (`bridge.public-url`) and a simulation parameter such as
+`http://127.0.0.1:8649/fhir` still name the loopback of the host, where the simulator runs and calls them. The test
+suite, ITB's parameters and the run scripts are therefore the same for the jar, the container and the Python
+adapter. Unset, which is the default, every URL is called as it is.
+
 Inputs of a `send` step: `simulator`, `operation` (`setup`, the default, or `resume`), `sequenceId` (setup),
 `simulationId` (resume), `timeoutSeconds` (setup, 120 by default); every other input becomes a simulation parameter,
 typed `FILE` (a binary input), `BOOLEAN` or `TEXT`. Its outputs: `httpStatus`, `outcome` (`SwitchToExecution` or
@@ -131,6 +143,7 @@ with it. Authentication is planned with hosting (phase 4).
 | `quarkus.http.host` | `127.0.0.1` | bind address; there is no authentication on either API, so loopback by default |
 | `quarkus.http.port` | `8161` | |
 | `bridge.public-url` | `http://127.0.0.1:${quarkus.http.port}` | how a simulator reaches the bridge for its callback; a trailing `/` is removed |
+| `bridge.loopback-host` | none | for a bridge in a container: the host at which the bridge's own calls to `127.0.0.1`, `localhost` or `[::1]` are made instead (simulator setup and resume, `notifyForMessage`); what is passed on (callback URL, simulation parameters) is not rewritten. Unset: every URL as it is |
 | `bridge.default-timeout-seconds` | `120` | `timeoutSeconds` of a setup whose step gives none |
 | `bridge.simulator.request-timeout` | `30s` | how long a simulator may take to answer setup or resume |
 | `bridge.notify-delay` | `500ms` | `notifyForMessage` is sent this long after a receive and a report were paired |

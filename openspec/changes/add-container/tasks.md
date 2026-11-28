@@ -14,12 +14,12 @@ not push an image; run `itb/check-public.sh` before every commit.
 
 ## 1. The loopback host
 
-- [ ] 1.1 Add `bridge.loopback-host` (no default) and apply it in `Http` to URLs whose host is `127.0.0.1`,
+- [x] 1.1 Add `bridge.loopback-host` (no default) and apply it in `Http` to URLs whose host is `127.0.0.1`,
   `localhost` or `[::1]` (D3); log the URL that is called. Verify: new tests show setup, resume and
   `notifyForMessage` arriving at the stubs with the configured host in the `Host` header, an unset setting and
   another host untouched, and the callback URL and a loopback simulation parameter passed on unchanged
   (requirements *The loopback host for outgoing calls*, *Only the bridge's own calls are redirected*).
-- [ ] 1.2 Document the setting in `README.md` (Configuration, and *Who reaches what* for a bridge in a container).
+- [x] 1.2 Document the setting in `README.md` (Configuration, and *Who reaches what* for a bridge in a container).
   Verify: `mvn install` is green and the table names the key, its default and what it rewrites.
 
 ## 2. Health

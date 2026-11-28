@@ -13,7 +13,8 @@ import java.util.concurrent.Executors;
 /** A stub of ITB's callback (rest/gitb_client.json): records every call with its path and JSON body, answers 204. */
 public final class StubItb {
 
-    public record Call(String path, JsonNode body) {
+    /** @param host the Host header: the authority the caller addressed */
+    public record Call(String path, JsonNode body, String host) {
     }
 
     private final HttpServer server;
@@ -25,7 +26,7 @@ public final class StubItb {
         server.setExecutor(Executors.newCachedThreadPool());
         server.createContext("/", exchange -> {
             calls.add(new Call(exchange.getRequestURI().getPath(),
-                    mapper.readTree(exchange.getRequestBody().readAllBytes())));
+                    mapper.readTree(exchange.getRequestBody().readAllBytes()), exchange.getRequestHeaders().getFirst("Host")));
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
@@ -39,6 +40,10 @@ public final class StubItb {
 
     public List<Call> calls() {
         return calls;
+    }
+
+    public int port() {
+        return server.getAddress().getPort();
     }
 
     public void reset() {

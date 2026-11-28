@@ -36,6 +36,13 @@ class SetupTest {
                 + "[{\"name\": \"message\", \"value\": \"Hello\", \"type\": \"TEXT\"}]}"), Itb.tree(request.body()));
     }
 
+    /** Capability container-deployment, scenario "Not set": without bridge.loopback-host a URL is called as it is. */
+    @Test
+    void withoutALoopbackHostTheSimulatorIsCalledAsAddressed() {
+        Itb.send(Itb.initiate(), in("simulator", Stubs.simulator.url()), in("sequenceId", "s"));
+        assertEquals("127.0.0.1:" + Stubs.simulator.port(), Stubs.simulator.onlyRequest().host());
+    }
+
     @Test
     void anExplicitSetupOperation() {
         Itb.send(Itb.initiate(), in("simulator", Stubs.simulator.url()), in("operation", "setup"),

@@ -20,7 +20,9 @@ import java.util.function.Function;
  */
 public final class StubSimulator {
 
-    public record Request(String method, String path, String rawQuery, Map<String, String> query, String body) {
+    /** @param host the Host header: the authority the caller addressed */
+    public record Request(String method, String path, String rawQuery, Map<String, String> query, String body,
+                          String host) {
     }
 
     public record Answer(int status, String body) {
@@ -38,7 +40,8 @@ public final class StubSimulator {
         server.createContext("/", exchange -> {
             String rawQuery = exchange.getRequestURI().getRawQuery();
             Request request = new Request(exchange.getRequestMethod(), exchange.getRequestURI().getPath(), rawQuery,
-                    decode(rawQuery), new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                    decode(rawQuery), new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8),
+                    exchange.getRequestHeaders().getFirst("Host"));
             requests.add(request);
             Answer answer;
             try {
@@ -71,6 +74,10 @@ public final class StubSimulator {
 
     public String url() {
         return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    public int port() {
+        return server.getAddress().getPort();
     }
 
     public void answer(int status, String body) {
