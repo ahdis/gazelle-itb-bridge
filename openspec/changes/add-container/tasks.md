@@ -75,32 +75,32 @@ not push an image; run `itb/check-public.sh` before every commit.
 
 ## 5. The image and the compose file
 
-- [ ] 5.1 Add `src/main/docker/Dockerfile.jvm` and `.dockerignore` (D1). Verify: after `mvn install`,
+- [x] 5.1 Add `src/main/docker/Dockerfile.jvm` and `.dockerignore` (D1). Verify: after `mvn install`,
   `docker build` succeeds with no registry login in use; a container on a free port answers
   `/getModuleDefinition` with `200`, runs as uid 185, becomes `healthy`, and `docker stop` returns in under ten
   seconds with exit code 143 or 0; the image's history and `docker inspect` show no token (requirements *The
   image*, *The container reports its health*). Remove the container by its name.
-- [ ] 5.2 Check that the Maven build is unchanged: `mvn -B -Dquarkus.container-image.build=false
+- [x] 5.2 Check that the Maven build is unchanged: `mvn -B -Dquarkus.container-image.build=false
   -Dmaven.javadoc.skip=true install` and the same without the property both succeed and build no image. Verify:
   `docker image ls` has no new image after either (requirement *The Maven build does not build an image*).
-- [ ] 5.3 Add `itb/docker-compose.bridge.yml` (D4). Verify: `COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance
+- [x] 5.3 Add `itb/docker-compose.bridge.yml` (D4). Verify: `COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance
   BRIDGE_PORT=8162 docker compose -f itb/docker-compose.bridge.yml up -d --build` creates one container and one
   volume; `lsof` shows 8162 bound on `127.0.0.1` only; `docker ps` shows every other container with the start time
   it had before; `curl http://127.0.0.1:8162/q/health/ready` is `200`; the jar on 8161 still answers
   (requirement *A compose file runs the bridge next to ITB*).
-- [ ] 5.4 `itb/README.md` and `README.md`: build and start with compose first, the jar second; the port table;
+- [x] 5.4 `itb/README.md` and `README.md`: build and start with compose first, the jar second; the port table;
   `BRIDGE_PORT`; removing the bridge; Linux not verified. Update the message of `require_adapter`. Verify: the
   documented commands are the ones 5.3 ran.
 
 ## 6. The restart run
 
-- [ ] 6.1 Add the restart hook to `itb/run-iua-person.sh` (`RESTART_BEFORE_ACK=<container>`: after the pending
+- [x] 6.1 Add the restart hook to `itb/run-iua-person.sh` (`RESTART_BEFORE_ACK=<container>`: after the pending
   interaction is found, `docker restart` that one container, wait for `/q/health/ready`, list again and require
   the same id) and `itb/run-restart.sh`, which requires `BRIDGE_CONTAINER`, honours `SKIP_IUA=1` and calls it.
   Verify: `bash -n`; without `BRIDGE_CONTAINER` it exits `2` before any call to ITB; with `SKIP_IUA=1` it prints
   that it was skipped and exits `0` (requirements *The restart run*, *The restart run restarts only what it is
   told*).
-- [ ] 6.2 Document it in `itb/README.md` (*The runs*): what it shows, that it is not part of `run-net.sh` (the
+- [x] 6.2 Document it in `itb/README.md` (*The runs*): what it shows, that it is not part of `run-net.sh` (the
   Python adapter cannot pass it), and that it restarts one named container. Verify: the section's command is the
   one 7.2 runs.
 

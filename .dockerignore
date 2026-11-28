@@ -1,0 +1,3 @@
+# The image is made from the output of the Maven build and from nothing else (src/main/docker/Dockerfile.jvm)
+*
+!target/quarkus-app/

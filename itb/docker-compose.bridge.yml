@@ -1,0 +1,61 @@
+# gazelle-itb-bridge as a container, next to an ITB on the same Docker host.
+#
+#   mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install     # JDK 25, once per change
+#   docker compose -f itb/docker-compose.bridge.yml up -d --build                      # http://127.0.0.1:8161
+#   docker compose -f itb/docker-compose.bridge.yml down                               # add -v to drop the sessions
+#
+# The image is built from the Maven build's output (src/main/docker/Dockerfile.jvm); nothing is pulled but its
+# public base image, and nothing is pushed.
+#
+# A compose project of its own, not a service of an ITB's compose file: starting, rebuilding or removing the
+# bridge touches no container and no volume of an ITB, and the same file sits next to any ITB. It shares no
+# Docker network with one. Who reaches whom:
+#
+#   ITB (in Docker)  -> the bridge      http://host.docker.internal:<port>   as it reaches the jar
+#   simulator (host) -> the bridge      BRIDGE_PUBLIC_URL, http://127.0.0.1:<port>, the published port
+#   the bridge -> simulators and ITB    they are addressed on the host's loopback (http://127.0.0.1:8081,
+#                                       http://localhost:8080/itbsrv/...), which inside a container is the
+#                                       container itself: BRIDGE_LOOPBACK_HOST sends those calls to the host
+#
+# The port is published on the host's loopback only. A second bridge next to one that holds 8161:
+#
+#   COMPOSE_PROJECT_NAME=gazelle-itb-bridge-second BRIDGE_PORT=8162 docker compose -f itb/docker-compose.bridge.yml up -d
+#
+# The two optional tokens are passed through from the environment of the compose command and are empty, which
+# is no authentication, when it has none. This file holds no value for them, and no .env file belongs here.
+#
+# Verified on Docker Desktop for macOS only. On Linux host.docker.internal is the Docker bridge's address, from
+# which a simulator bound to 127.0.0.1 is not reachable: run the jar there until somebody has tested it.
+name: gazelle-itb-bridge-adapter
+
+volumes:
+  sessions:
+
+services:
+  bridge:
+    image: ghcr.io/ahdis/gazelle-itb-bridge:${BRIDGE_TAG:-0.1.0-SNAPSHOT}
+    build:
+      context: ..
+      dockerfile: src/main/docker/Dockerfile.jvm
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BRIDGE_PORT:-8161}:8161"
+    environment:
+      # how a simulator on the host reaches the bridge for its callback
+      BRIDGE_PUBLIC_URL: http://127.0.0.1:${BRIDGE_PORT:-8161}
+      # the host at which the bridge's own calls to 127.0.0.1, localhost and [::1] are made
+      BRIDGE_LOOPBACK_HOST: host.docker.internal
+      BRIDGE_INTERACTIONS_TOKEN: ${BRIDGE_INTERACTIONS_TOKEN:-}
+      BRIDGE_MESSAGING_TOKEN: ${BRIDGE_MESSAGING_TOKEN:-}
+    extra_hosts:
+      # Docker Desktop resolves the name by itself, Linux needs this entry
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # one file per session, so that a pending interaction survives a restart
+      - sessions:/var/lib/gazelle-itb-bridge
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8161/q/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

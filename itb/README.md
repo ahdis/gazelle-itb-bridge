@@ -7,11 +7,13 @@ two adapters. Everything here runs on loopback against local test instances.
 ```
 itb/
   docker-compose.yml      ITB 1.30.0
+  docker-compose.bridge.yml   the bridge as a container, a compose project of its own
   setup-itb.sh            a fresh ITB: domain, community, specification, actor, organisation, system, the suite
   deploy-suite.sh         the suite and its four domain parameters, on an ITB that is set up
   use-adapter.sh          point ITB at the bridge, at the Python reference adapter, or at a URL
   run-gazelle-sim.sh  run-mcsd.sh  run-iua-person.sh  run-timeout.sh     the runs
   run-net.sh              all of them, and a summary to compare two adapters with
+  run-restart.sh          a pending interaction survives a restart of the bridge's container
   check-public.sh         nothing secret, local or private in what is published
   env.sh                  the defaults of all scripts
   testsuite/gazelle-sim/  the test suite (GITB TDL)
@@ -26,16 +28,65 @@ itb/
 |---|---|---|
 | 9000 | ITB's user interface and REST API (`gitb-ui`) | `docker compose up -d` |
 | 8080 | ITB's test engine (`gitb-srv`); the adapter answers to `http://localhost:8080/itbsrv` | the same |
-| 8161 | the bridge, the adapter ITB uses by default | you, see [Build and start](../README.md#build-and-start) |
+| 8161 | the bridge, the adapter ITB uses by default | you: `docker compose -f itb/docker-compose.bridge.yml up -d --build`, or the jar; see [The bridge](#the-bridge) |
 | 8160 | the Python reference adapter, if you have it (it is in the private repository `maestro-tutorial`) | you |
 | 8081 | Hello Gazelle simulator | you, [below](#hello-gazelle) |
 | 8648 | Gazelle mCSD simulator | `simulators/start-mcsd-simulator.sh` |
 | 8649, 8659 | the Directory under test, and one without `traceparent` | `simulators/mcsd-directory-sut.py` |
 | 8102, 8091 | ch-iua Authorization Server simulator (B) and the ch-oidc test realm: **private**, see [ch-iua](#ch-iua-private) | their own repositories |
 
-ITB runs in Docker and reaches the adapter as `host.docker.internal:8161`. The adapter and the simulators run on
-the host and reach each other on `127.0.0.1`. The scripts start none of these and stop none: they check that the
-adapter and the simulators of a run answer, and say what is missing.
+ITB runs in Docker and reaches the adapter as `host.docker.internal:8161`. The simulators run on the host and
+reach the adapter on `127.0.0.1`. The adapter reaches them on `127.0.0.1` when it runs on the host (the jar, the
+Python adapter) and on `host.docker.internal` when it is the bridge in a container; ITB's parameters name
+`127.0.0.1` in both cases, and the container rewrites its own calls ([The bridge](#the-bridge)). The scripts start
+none of these and stop none: they check that the adapter and the simulators of a run answer, and say what is
+missing. The one exception is `run-restart.sh`, which restarts the one container it is given by name.
+
+## The bridge
+
+Build it with JDK 25, then start it as a container, or as a jar. Either is the adapter on `127.0.0.1:8161`; only
+one of them can hold that port.
+
+```bash
+mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install     # from the repository's directory
+
+docker compose -f itb/docker-compose.bridge.yml up -d --build      # the container, http://127.0.0.1:8161
+docker compose -f itb/docker-compose.bridge.yml ps                 # gazelle-itb-bridge-adapter-bridge-1, healthy
+docker compose -f itb/docker-compose.bridge.yml logs -f bridge
+
+java -jar target/quarkus-app/quarkus-run.jar                       # or the jar, http://127.0.0.1:8161
+```
+
+`docker-compose.bridge.yml` is a compose project of its own, `gazelle-itb-bridge-adapter`: one container, one
+volume for the sessions, no network shared with an ITB. It sits next to any ITB on the same Docker host, the one of
+`docker-compose.yml` here or another, and none of its commands creates, stops or removes anything of an ITB.
+
+| Direction | Address | |
+|---|---|---|
+| ITB → the bridge | `http://host.docker.internal:8161` | the parameter `GazelleSimAdapter`, the same as for the jar |
+| a simulator → the bridge | `http://127.0.0.1:8161/simulation/v1/report?session=…` | `BRIDGE_PUBLIC_URL`; the port is published on the host's loopback only |
+| the scripts → the bridge | `http://127.0.0.1:8161` | `GAZELLE_SIM_ADAPTER` |
+| the bridge → a simulator | `http://127.0.0.1:8081` as ITB's parameter says, called at `http://host.docker.internal:8081` | `BRIDGE_LOOPBACK_HOST=host.docker.internal`: inside a container `127.0.0.1` is the container |
+| the bridge → ITB | `http://localhost:8080/itbsrv/api/gitb` as ITB sent it, called at `http://host.docker.internal:8080/…` | the same setting |
+
+So the test suite, ITB's four parameters, `use-adapter.sh` and `run-net.sh` are the same for the container, the jar
+and the Python adapter. The container's log names every address it rewrote.
+
+**Another port**, next to an adapter that holds 8161 (`BRIDGE_PORT`, and a project name of its own):
+
+```bash
+COMPOSE_PROJECT_NAME=gazelle-itb-bridge-second BRIDGE_PORT=8162 docker compose -f itb/docker-compose.bridge.yml up -d --build
+itb/use-adapter.sh http://127.0.0.1:8162           # GazelleSimAdapter = http://host.docker.internal:8162
+itb/run-net.sh container http://127.0.0.1:8162     # the whole net through it, itb/out/net-container.txt
+```
+
+**Removing the bridge**: `docker compose -f itb/docker-compose.bridge.yml down`, with `-v` to drop the volume
+and the sessions in it (and with the same `COMPOSE_PROJECT_NAME`, if you set one). The container is
+`restart: unless-stopped`: after a reboot it is back on its port, and a jar started then cannot bind.
+
+**Linux is not verified.** All of this was run on Docker Desktop for macOS. On Linux `host.docker.internal` is the
+Docker bridge's address: a simulator bound to `127.0.0.1` cannot be reached from the container, nor can ITB reach a
+port published on `127.0.0.1`. Use the jar there until somebody has tested the container.
 
 ## Setting up ITB
 
@@ -186,7 +237,7 @@ simulator or checkout is an error that names what is missing.
 ## The runs
 
 Every script first checks that the adapter answers `GET /getModuleDefinition`, and stops with the bridge's build
-and start commands if not. `GAZELLE_SIM_ADAPTER` (default `http://127.0.0.1:8161`) names the adapter the *script*
+and start commands (compose first, the jar second) if not. `GAZELLE_SIM_ADAPTER` (default `http://127.0.0.1:8161`) names the adapter the *script*
 talks to; ITB uses the one in its parameter `GazelleSimAdapter`. A single script trusts you that the two agree;
 `run-net.sh` sets the parameter itself. Each script prints, per session, the result next to the expected one
 (`ok` or `!!`), every step with its result and every report item with its level, and exits `0` only if every result
@@ -214,6 +265,8 @@ Variables, besides those of `env.sh` (`ITB_URL`, the keys, `GAZELLE_SIM_ADAPTER`
 | `ACK_TIMEOUT_MS`, `TIME_LIMIT` | `run-timeout.sh` | the acknowledgement's timeout (5000) and the script's own limit in seconds (15). With a long timeout the script stops the session at its limit and exits non-zero |
 | `SKIP_IUA=1` | all | leave out what needs the ch-iua simulator |
 | `EXPECT="helloGazelle=FAILURE"` | `run-gazelle-sim.sh`, `run-mcsd.sh`, `run-iua-person.sh` | override an expectation, to see a script fail |
+| `BRIDGE_INTERACTIONS_TOKEN`, `BRIDGE_MESSAGING_TOKEN` | all | the tokens of a bridge that runs with them, [below](#the-tokens) |
+| `RESTART_BEFORE_ACK=<container>` | `run-iua-person.sh` | restart that container before the acknowledgement; set by [`run-restart.sh`](#the-restart-run) |
 
 The smallest run, on a fresh instance with the bridge and Hello Gazelle started:
 
@@ -224,6 +277,59 @@ TEST_CASES=helloGazelle itb/run-gazelle-sim.sh
 `run-iua-person.sh` writes the client's log to `itb/out/iua-person-client.log`. It can contain tokens of the test
 session, which is why `itb/out/` is not tracked.
 
+### The restart run
+
+```bash
+BRIDGE_CONTAINER=gazelle-itb-bridge-adapter-bridge-1 itb/run-restart.sh
+```
+
+or, for a bridge on another port (the container name is `<compose project>-bridge-1`):
+
+```bash
+BRIDGE_CONTAINER=gazelle-itb-bridge-acceptance-bridge-1 GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162 itb/run-restart.sh
+```
+
+What it shows: **a pending interaction survives a restart of the bridge.** It runs `iuaHcpTokenPerson` with the
+acknowledgement delegated, as `run-iua-person.sh` does, and once the acknowledgement is pending at the bridge it
+restarts the bridge's container (`docker restart <name>`), waits until `GET /q/health/ready` answers `200`, and
+requires that `GET /interactions` lists the interaction with the id it had before. Then it acknowledges and runs
+the client. ITB notices nothing: it waits for the notification of that step throughout. Expected: SUCCESS, and exit
+`0` only then.
+
+- Against a bridge whose sessions are in memory (the jar, or a container started with `BRIDGE_STORE_DIR=`) the
+  interaction is gone after the restart. The script says so, stops the ITB session and exits `1`.
+- **It restarts one container, the one named in `BRIDGE_CONTAINER`, by that name, and nothing else**: no other
+  container, no process, no compose project. It never guesses the name: without `BRIDGE_CONTAINER`, or when no
+  running container has that name, it exits `2` before it calls ITB.
+- **It is not part of `run-net.sh`.** The net compares adapters, and the Python reference adapter keeps nothing over
+  a restart and cannot pass this run; the jar has no container to restart.
+- It needs what `run-iua-person.sh` needs (ch-iua, private); `SKIP_IUA=1` prints that it was skipped and exits `0`.
+  ITB's parameter `GazelleSimAdapter` must point at the same bridge (`itb/use-adapter.sh`).
+
+### The tokens
+
+A bridge can run with a token for `/interactions` and one for the GITB operations
+([README](../README.md#authentication)); by default it has neither, and nothing here changes. For a bridge that
+has them, give the scripts the same values in their environment:
+
+```bash
+BRIDGE_INTERACTIONS_TOKEN=... itb/run-iua-person.sh     # sent to GET /interactions and POST /interactions/<id>
+BRIDGE_MESSAGING_TOKEN=... itb/run-gazelle-sim.sh       # sent with the scripts' check, GET /getModuleDefinition
+```
+
+- With `BRIDGE_INTERACTIONS_TOKEN` set, every request of the scripts to the adapter's `/interactions` carries
+  `Authorization: Bearer <token>`; with `BRIDGE_MESSAGING_TOKEN` set, the check of the adapter does. Without the
+  variables the requests are byte for byte the ones made before the tokens existed.
+- The scripts themselves call no other GITB operation: ITB does, and ITB sends the messaging token only when the
+  parameter `GazelleSimAdapter` is registered as a test service with that header, a step in ITB's user interface
+  (see the README).
+- A bridge that refuses a script (`401`) ends it before a test session is started, with a message that names `401`
+  and the variable to set.
+- A token is not printed and not written to `itb/out/`. It reaches `curl` through a file descriptor, not on the
+  command line. Keep it out of this repository: no `.env` file here, and `.env` is ignored by git.
+- The Python reference adapter knows no token and ignores the header: the net gives the same results through it
+  with the variables set.
+
 ## Two adapters: have they diverged?
 
 For whoever maintains the bridge and the Python reference adapter (`gazelle-sim-adapter.py` in the private
@@ -232,10 +338,12 @@ For whoever maintains the bridge and the Python reference adapter (`gazelle-sim-
 ```bash
 itb/run-net.sh bridge      # GazelleSimAdapter -> :8161, all runs, itb/out/net-bridge.txt
 itb/run-net.sh python      # GazelleSimAdapter -> :8160, all runs, itb/out/net-python.txt
+itb/run-net.sh container http://127.0.0.1:8162     # a bridge in a container on another port, itb/out/net-container.txt
 diff itb/out/net-bridge.txt itb/out/net-python.txt
 itb/use-adapter.sh bridge  # run-net.sh leaves the parameter at the adapter it ran with
 ```
 
+On 8161 the container *is* `bridge`: the label names the port's adapter, not how it was started.
 `run-net.sh <label> [bridge|python|<url>]` points ITB at the adapter, runs the five runs of the table above, keeps
 everything they print in `itb/out/net-<label>.log`, and writes the summary `itb/out/net-<label>.txt`: the result
 lines, the step lines and the report item lines. **The two adapters have not diverged when `diff` prints
