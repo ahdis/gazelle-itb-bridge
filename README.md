@@ -5,13 +5,16 @@ and waits for a Gazelle Simulation Service API simulator through the bridge, and
 it, so that a script can complete over HTTP what ITB's REST API cannot. Later, possibly, Gazelle validators as ITB
 validation services.
 
-Quarkus 3.31.4, JDK 25. Status: the messaging half works (phase 1, change `add-simulation-messaging`, archived):
-setup, resume, the wait for the report, and the SimulationReport as a GITB TAR. What it does is specified in
-[openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), why it is built this way
-in the change's [design.md](openspec/changes/archive/2026-11-28-add-simulation-messaging/design.md) (decisions D1–D10, which the code comments cite), and how it did against
-ITB in [acceptance.md](acceptance.md). A delegated `interact` step is acknowledged and not
-completed yet (phase 2); for that the Python adapter `maestro-tutorial/itb/gazelle-sim-adapter.py` is still the
-reference. Plan and phases: `../gazelle-itb-bridge-plan.md` in the ahdis/gazelle workspace.
+Quarkus 3.31.4, JDK 25. Status: phase 2. The messaging half (phase 1, change `add-simulation-messaging`,
+archived): setup, resume, the wait for the report, and the SimulationReport as a GITB TAR, specified in
+[openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), with the reasons in
+that change's [design.md](openspec/changes/archive/2026-11-28-add-simulation-messaging/design.md) (decisions
+D1–D10, which the code comments cite). The interaction relay (phase 2, change `add-interaction-relay`): a delegated
+`interact` step is held, listed and completed over [`/interactions`](#the-interaction-relay), specified in
+[specs/interaction-relay/spec.md](openspec/changes/add-interaction-relay/specs/interaction-relay/spec.md) with its
+[design.md](openspec/changes/add-interaction-relay/design.md). How both did against ITB is in
+[acceptance.md](acceptance.md). The Python adapter `maestro-tutorial/itb/gazelle-sim-adapter.py` is the reference
+behaviour and still ITB's default. Plan and phases: `../gazelle-itb-bridge-plan.md` in the ahdis/gazelle workspace.
 
 An ahdis learning project, not agreed with the ITB team or Kereval.
 
@@ -49,7 +52,51 @@ Inputs of a `send` step: `simulator`, `operation` (`setup`, the default, or `res
 `simulationId` (resume), `timeoutSeconds` (setup, 120 by default); every other input becomes a simulation parameter,
 typed `FILE` (a binary input), `BOOLEAN` or `TEXT`. Its outputs: `httpStatus`, `outcome` (`SwitchToExecution` or
 `AdditionalInstructions`), `simulationId`, `instruction`. A `receive` step gets the report: `result` (as the
-simulator reported it), `sequenceId` and `report` (the SimulationReport JSON).
+simulator reported it), `sequenceId` and `report` (the SimulationReport JSON). A delegated `interact` step gets
+`completed`.
+
+## The interaction relay
+
+ITB's REST API cannot complete an `interact` step. A test case can hand the step to the bridge instead
+(`handlerEnabled`, with the bridge as `handler` and an input `interaction` in its `handlerConfig`): ITB sends it as a
+`receive`, the bridge holds it as a pending interaction, and whoever stands in for the person lists and completes it.
+`maestro-tutorial/itb/run-iua-person.sh` does that for the test case `iuaHcpTokenPerson`; point it at the bridge with
+`GAZELLE_SIM_ADAPTER=http://127.0.0.1:8161`.
+
+```bash
+curl -s 'http://127.0.0.1:8161/interactions'                       # all pending interactions, [] when none
+curl -s 'http://127.0.0.1:8161/interactions?itbSession=<ITB session>'
+curl -s -X POST 'http://127.0.0.1:8161/interactions/<id>' -d '{}'  # {} ; ITB's step goes on
+```
+
+- `GET /interactions[?itbSession=<id>]` answers `200` with a JSON array in order of arrival. Each element has `id`,
+  `since` (UTC, ISO 8601) and the step's `handlerConfig` inputs as strings: `interaction`, `itbSession`,
+  `instruction` and any other. `itbSession` filters by the input of that name; empty or absent lists all.
+- `POST /interactions/{id}` completes one. The body is a JSON object with the answers for the step's `request`s by
+  name, `{}` or nothing at all when there are none. Any `Content-Type` is taken, so `curl -d` works as it is. The
+  answer is `200` with `{}`; ITB is then notified (`notifyForMessage` for the held `receive`) with a TAR whose
+  context has the answers and `completed` = `true`. A test case reads that as `$<step id>{completed}` if the step
+  has a `request name="completed"`.
+- An id that is not pending, because it was completed, its session was finalized or it never existed, gets `404`
+  with `{"error": "no such pending interaction"}`. An interaction is completed at most once.
+- A pending interaction goes with its session: ITB ends the step on the step's `timeout` without telling the
+  bridge, and the `finalize` that follows drops it. The bridge has no timeout of its own, and pending interactions
+  are in memory.
+
+Where a caller used to the Python adapter gets something else:
+
+- **A body that is not a JSON object** (`oops`, `[]`, `"text"`) is refused with `400` and `{"error": "…"}`, and the
+  interaction stays pending. The Python adapter completes the step with no answers. A completion cannot be
+  repeated, so a body the caller got wrong does not use it up.
+- **Answers that are not strings** are passed as their JSON text: `true`, `2`, `{"a":1}`. The Python adapter passes
+  Python's `True`, `2`, `{'a': 1}`. `null` is the empty string in both.
+- **A posted `completed`** is left out: the bridge's own `completed` = `true` is the only one. The Python adapter
+  sends both.
+
+**No authentication.** Whoever reaches the port can read every pending instruction and complete any pending step:
+`GET /interactions` hands out the ids. That is acceptable on loopback, which is the default bind address, and not on
+a network; a `quarkus.http.host` other than loopback exposes it, and the GITB operations and the simulator callback
+with it. Authentication is planned with hosting (phase 4).
 
 ## Configuration
 
@@ -65,7 +112,7 @@ simulator reported it), `sequenceId` and `report` (the SimulationReport JSON).
 | `bridge.notify-delay` | `500ms` | `notifyForMessage` is sent this long after a receive and a report were paired |
 
 `-Dquarkus.log.category.\"ch.ahdis.gazelle.itbbridge.reports\".level=DEBUG` logs every report body as it arrives.
-Sessions are in memory.
+Sessions and their pending interactions are in memory.
 
 ## Working with OpenSpec
 

@@ -122,6 +122,27 @@ class ContractTest {
     }
 
     @Test
+    void theNotificationOfACompletedInteractionUsesDeclaredPropertiesOnly() throws IOException {
+        String session = Itb.initiate();
+        Itb.receive(session, "c2", Itb.in("interaction", "acknowledge"), Itb.in("itbSession", "itb-contract"),
+                Itb.in("instruction", "Run your client"));
+        Itb.complete(Itb.interactionId("itb-contract"), "{\"comment\": \"done\", \"note\": null}")
+                .then().statusCode(200);
+        await().until(() -> Stubs.itb.calls().size() == 1);
+        JsonNode notification = Stubs.itb.calls().get(0).body();
+        assertDeclared(spec("gitb_client.json"), "NotifyForMessageRequest", notification, "$");
+        assertNoEmptyItem(notification, "$");
+        assertEquals(session, notification.get("sessionId").asText());
+        assertEquals("c2", notification.get("callId").asText());
+        JsonNode tar = notification.get("report");
+        assertEquals("SUCCESS", tar.get("result").asText());
+        assertEquals("INFO", tar.get("items").get(0).get("level").asText());
+        // "value": "" stays, for an answer that was null
+        assertTrue(tar.get("context").get("item").get(1).has("value"));
+        OffsetDateTime.parse(tar.get("date").asText());
+    }
+
+    @Test
     void base64IsWrittenAndReadByItsName() throws IOException {
         AnyContent content = new AnyContent();
         content.setName("file");

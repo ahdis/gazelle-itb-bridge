@@ -99,6 +99,84 @@ class EndToEndTest {
         assertEquals(404, postReport(callback), "the session is gone");
     }
 
+    /** Answers a setup with additional instructions, as (B) does, and a resume with the switch to execution. */
+    private static void simulatorWithInstructions() {
+        Stubs.simulator.behaviour(request -> request.path().endsWith("/resume")
+                ? StubSimulator.SWITCH_TO_EXECUTION
+                : new StubSimulator.Answer(202, "{\"outcome\": \"additional-instructions\", "
+                + "\"simulationId\": \"sim-1\", \"instruction\": \"Run your client (issuer http://x/iua/abc; …)\"}"));
+    }
+
+    /** The steps of iuaHcpTokenPerson up to the delegated acknowledgement. @return the instruction */
+    private static String setupAndDelegate(String session, String itbSession) {
+        given().contentType("application/json").body(Map.of("sessionId", session)).post("/beginTransaction")
+                .then().statusCode(204);
+        JsonNode setup = Itb.send(session, in("simulator", Stubs.simulator.url()),
+                in("sequenceId", "HCP Token Request"), in("client_id", "c"));
+        assertEquals("AdditionalInstructions", context(setup, "outcome"));
+        String instruction = context(setup, "instruction");
+        Itb.receive(session, "call-ack", in("interaction", "acknowledge"), in("itbSession", itbSession),
+                in("instruction", instruction));
+        return instruction;
+    }
+
+    /** iuaHcpTokenPerson with delegateInteractions, as run-iua-person.sh drives it. */
+    @Test
+    void aSessionWithADelegatedAcknowledgement() throws Exception {
+        simulatorWithInstructions();
+        String session = Itb.initiate();
+        String instruction = setupAndDelegate(session, "itb-e2e");
+        String callback = Stubs.simulator.requests().get(0).query().get("callback");
+
+        JsonNode pending = Itb.interactions("itb-e2e");
+        assertEquals(1, pending.size());
+        assertEquals("acknowledge", pending.get(0).get("interaction").asText());
+        assertEquals(instruction, pending.get(0).get("instruction").asText());
+        assertEquals(1, Stubs.simulator.requests().size(), "no resume before the acknowledgement");
+
+        Itb.complete(pending.get(0).get("id").asText(), "{}").then().statusCode(200);
+        await().until(() -> Stubs.itb.calls().size() == 1);
+        JsonNode completion = Stubs.itb.calls().get(0).body();
+        assertEquals(session, completion.get("sessionId").asText());
+        assertEquals("call-ack", completion.get("callId").asText());
+        assertEquals("SUCCESS", completion.get("report").get("result").asText());
+        assertEquals("true", context(completion.get("report"), "completed"));
+        assertEquals(0, Itb.interactions("itb-e2e").size());
+
+        JsonNode resume = Itb.send(session, in("simulator", Stubs.simulator.url()), in("operation", "resume"),
+                in("simulationId", "sim-1"));
+        assertEquals("SwitchToExecution", context(resume, "outcome"));
+        Itb.receive(session, "call-report");
+        assertEquals(200, postReport(callback));
+        await().until(() -> Stubs.itb.calls().size() == 2);
+        JsonNode report = Stubs.itb.calls().get(1).body();
+        assertEquals("call-report", report.get("callId").asText());
+        assertEquals("PASSED", context(report.get("report"), "result"));
+        assertEquals(Itb.tree(REPORT), Itb.tree(context(report.get("report"), "report")));
+
+        given().contentType("application/json").body(Map.of("sessionId", session)).post("/endTransaction")
+                .then().statusCode(204);
+        Itb.finalizeSession(session);
+        assertEquals(2, Stubs.itb.calls().size());
+    }
+
+    /** The timeout run: nobody acknowledges, ITB leaves the step on its own and finalizes. */
+    @Test
+    void aSessionWhoseAcknowledgementTimesOut() throws Exception {
+        simulatorWithInstructions();
+        String session = Itb.initiate();
+        setupAndDelegate(session, "itb-timeout");
+        String id = Itb.interactionId("itb-timeout");
+
+        Itb.finalizeSession(session);
+        assertEquals(0, Itb.interactions("itb-timeout").size());
+        assertEquals(404, Itb.complete(id, "{}").statusCode());
+        Thread.sleep(900);
+        assertEquals(0, Stubs.itb.calls().size(), "nothing is sent to ITB");
+        assertEquals(1, Stubs.simulator.requests().size(), "only the setup reached the simulator");
+        assertEquals("/simulation/v1/simulations", Stubs.simulator.onlyRequest().path());
+    }
+
     private static void assertNotification(String session, String callId) {
         StubItb.Call call = Stubs.itb.calls().get(0);
         assertEquals("/callback/notifyForMessage", call.path());

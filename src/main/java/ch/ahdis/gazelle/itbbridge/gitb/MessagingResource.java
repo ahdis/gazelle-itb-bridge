@@ -4,6 +4,7 @@ import ch.ahdis.gazelle.itbbridge.gazelle.SendHandler;
 import ch.ahdis.gazelle.itbbridge.gazelle.SendInputs;
 import ch.ahdis.gazelle.itbbridge.report.ReportMapper;
 import ch.ahdis.gazelle.itbbridge.session.SessionStore;
+import com.gitb.model.core.AnyContent;
 import com.gitb.model.core.BasicRequest;
 import com.gitb.model.ms.BeginTransactionRequest;
 import com.gitb.model.ms.FinalizeRequest;
@@ -27,6 +28,9 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * The GITB REST messaging service of rest/gitb_ms.json, served at the root path. The seven operations are those
@@ -97,12 +101,12 @@ public class MessagingResource implements MessagingService {
             return;
         }
         String sessionId = request.getSessionId();
-        boolean interaction = SendInputs.flatten(request.getInput()).stream()
-                .anyMatch(input -> "interaction".equals(input.getName()));
-        if (interaction) {
-            // a delegated interact step (design D6): not queued, or it would take the next simulation report
-            LOG.infof("receive (interaction) %s callId=%s: acknowledged, never completed (interaction relay: phase 2)",
-                    sessionId, request.getCallId());
+        List<AnyContent> inputs = SendInputs.flatten(request.getInput());
+        String ownReplyTo = headers.getHeaderString(REPLY_TO);
+        if (inputs.stream().anyMatch(input -> "interaction".equals(input.getName()))) {
+            // a delegated interact step: held until it is completed over /interactions, and not queued, or it
+            // would take the next simulation report (add-interaction-relay, design D3)
+            hold(sessionId, request.getCallId(), ownReplyTo, inputs);
             return;
         }
         if (sessions.find(sessionId).isEmpty()) {
@@ -110,10 +114,23 @@ public class MessagingResource implements MessagingService {
             return;
         }
         LOG.infof("receive %s callId=%s", sessionId, request.getCallId());
-        String ownReplyTo = headers.getHeaderString(REPLY_TO);
         sessions.addReceive(sessionId, request.getCallId()).forEach(d ->
                 notifier.notify(d.replyTo() != null ? d.replyTo() : ownReplyTo, d.sessionId(), d.callId(),
                         ReportMapper.toTar(d.report())));
+    }
+
+    /** The instruction is not logged: it is long, and what a simulator puts in it is not known. */
+    private void hold(String sessionId, String callId, String replyTo, List<AnyContent> inputs) {
+        Map<String, String> byName = new LinkedHashMap<>();
+        for (AnyContent input : inputs) {
+            if (input.getName() != null) {
+                byName.put(input.getName(), input.getValue() == null ? "" : input.getValue());
+            }
+        }
+        sessions.addInteraction(sessionId, callId, replyTo, byName).ifPresentOrElse(
+                held -> LOG.infof("receive (interaction) %s callId=%s: interaction %s (%s) pending for ITB session %s",
+                        sessionId, callId, held.id(), byName.get("interaction"), byName.get("itbSession")),
+                () -> LOG.warnf("receive (interaction) %s callId=%s: unknown session, not held", sessionId, callId));
     }
 
     @POST

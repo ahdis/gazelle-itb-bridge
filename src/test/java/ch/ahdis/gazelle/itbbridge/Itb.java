@@ -85,6 +85,34 @@ public final class Itb {
                 .post("/simulation/v1/report");
     }
 
+    /** GET /interactions: the pending interactions of all sessions. */
+    public static JsonNode interactions() {
+        Response response = given().get("/interactions");
+        response.then().statusCode(200).contentType("application/json");
+        return tree(response.asString());
+    }
+
+    /** GET /interactions?itbSession=: the pending interactions of one ITB session. */
+    public static JsonNode interactions(String itbSession) {
+        Response response = given().queryParam("itbSession", itbSession).get("/interactions");
+        response.then().statusCode(200).contentType("application/json");
+        return tree(response.asString());
+    }
+
+    /** The id of the one pending interaction of an ITB session. */
+    public static String interactionId(String itbSession) {
+        JsonNode pending = interactions(itbSession);
+        if (pending.size() != 1) {
+            throw new AssertionError("expected one pending interaction of " + itbSession + ", got " + pending);
+        }
+        return pending.get(0).get("id").asText();
+    }
+
+    /** POST /interactions/{id} as curl -d does: the body with a form's content type. */
+    public static Response complete(String id, String body) {
+        return given().contentType("application/x-www-form-urlencoded").body(body).post("/interactions/" + id);
+    }
+
     @SafeVarargs
     private static Map<String, Object> request(String sessionId, String callId, Map<String, Object>... inputs) {
         Map<String, Object> request = new LinkedHashMap<>();
