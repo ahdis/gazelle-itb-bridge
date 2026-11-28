@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="helloGazelleUnknownSequence" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>Unknown sequence through the adapter</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Asks the Hello Gazelle simulator for a sequence it does not have. The simulator refuses the setup, so the test case fails at its first step.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<steps>
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+		<send id="setup" stopOnError="true" desc="Set up a simulation of an unknown sequence" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{HelloGazelleSimulator}</input>
+			<input name="sequenceId">'No Such Sequence'</input>
+		</send>
+		<etxn txnId="t1"/>
+	</steps>
+</testcase>

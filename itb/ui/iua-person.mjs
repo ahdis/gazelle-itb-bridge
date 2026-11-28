@@ -1,0 +1,93 @@
+// The walkthrough, part 2: a vendor runs "ch-iua HCP Token Request, run by a person" in ITB's user interface.
+// This script is the person: it fills the onboarding dialog with the ch-iua reference client, opens (B)'s
+// instructions with the view button, reads the session's issuer from them, closes both dialogs, runs
+// ch-iua-simulator's iua-client.py against that issuer while (B) waits, and reads (B)'s grading report.
+// Expected: SUCCESS, and (B)'s sequence PASSED in the report step.
+//
+//   ITB_VENDOR_PASSWORD=... node itb/ui/iua-person.mjs
+//
+//   CH_IUA_SIMULATOR   a checkout of ch-iua-simulator (private), for iua-client.py; by default the directory
+//                      ch-iua-simulator next to this repository
+//   IUA_AS_SIM_WORK    (B)'s work directory, default /tmp/ch-iua-as-sim, where (B) keeps its copy of the
+//                      reference client; read at run time, nothing of it is copied
+//
+// Needs what run-iua-person.sh needs. In the user interface the acknowledgement is ITB's own dialog, so the
+// adapter sees the messaging steps only. Exit 0 only if the test case succeeded.
+// In itb/out/ui/: iua-*.png, iua-instruction.txt, iua-client.log (the client's log may hold tokens of the
+// test session; the directory is not tracked).
+import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT } from './lib.mjs';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const NAME = 'ch-iua HCP Token Request, run by a person';
+const CLIENT = 'ch-iua-reference-client';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const IUA = process.env.CH_IUA_SIMULATOR || path.resolve(here, '..', '..', '..', 'ch-iua-simulator');
+const WORK = process.env.IUA_AS_SIM_WORK || '/tmp/ch-iua-as-sim';
+
+credentials();   // exit before anything else when there is no password
+if (!fs.existsSync(path.join(IUA, 'iua-client.py'))) fail(`no iua-client.py in '${IUA}': set CH_IUA_SIMULATOR to a checkout of ch-iua-simulator`);
+if (!fs.existsSync(`${WORK}/${CLIENT}-jwks.json`)) fail(`no ${WORK}/${CLIENT}-jwks.json: (B) writes it when it starts; set IUA_AS_SIM_WORK`);
+const jwks = JSON.stringify(JSON.parse(fs.readFileSync(`${WORK}/${CLIENT}-jwks.json`, 'utf8')), null, 2);
+
+const { browser, page } = await open();
+try {
+  await openTest(page, NAME);
+  await shot(page, 'iua-0-before');
+  await page.click('button:has-text("Start")');
+
+  // the onboarding dialog: client_id and public JWK Set
+  await page.locator('.modal-content #input-0').waitFor();
+  await page.fill('#input-0', CLIENT);
+  await page.fill('#input-1', jwks);
+  await page.waitForTimeout(500);
+  await shot(page, 'iua-1-onboarding');
+  await page.click('.modal-footer button:has-text("Submit")');
+
+  // the acknowledgement dialog; (B)'s instructions are behind the view (magnifier) button
+  await page.locator('.modal-content:has-text("instructions")').waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1500);
+  await shot(page, 'iua-2-acknowledge');
+  await page.locator('.modal-content button:has(.fa-magnifying-glass)').first().click();
+  await page.waitForTimeout(2000);
+  await shot(page, 'iua-3-instructions');
+  const instruction = await page.locator('.modal-content').last().innerText();
+  fs.writeFileSync(path.join(OUT, 'iua-instruction.txt'), instruction);
+  const issuer = (/\(issuer (\S+);/.exec(instruction) || [])[1];
+  if (!issuer) fail('no issuer in the instructions (itb/out/ui/iua-instruction.txt)');
+  console.log('issuer from the instructions: ' + issuer);
+
+  // close the instructions, then the acknowledgement: ITB resumes the simulation and (B) waits for the client
+  await page.locator('.modal-content').last().locator('.modal-footer button:has-text("Close")').click();
+  await page.waitForTimeout(1000);
+  await page.locator('.modal-footer button:has-text("Close")').click();
+  await page.waitForTimeout(2500);
+  await shot(page, 'iua-4-waiting');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iua-ui-'));
+  const client = spawnSync('python3', ['iua-client.py', 'all', '--issuer', issuer, '--resource', issuer + '/fhir',
+    '--client-id', CLIENT, '--client-key', `${WORK}/${CLIENT}-key.pem`, '--client-jwks', `${WORK}/${CLIENT}-jwks.json`,
+    '--dir', dir], { cwd: IUA, encoding: 'utf8' });
+  fs.writeFileSync(path.join(OUT, 'iua-client.log'), (client.stdout || '') + (client.stderr || ''));
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('iua-client.py all: exit ' + client.status);
+
+  await finished(page, 120);
+  await shot(page, 'iua-5-finished');
+  const { outcome, session } = await result(page);
+  const { text } = await stepReport(page, "Wait for (B)'s grading report");
+  await shot(page, 'iua-6-report');
+  const line = (/ch-iua HCP Token Request - \w+ - [^\n]*/.exec(text) || [''])[0];
+  const passed = /ch-iua HCP Token Request - PASSED/.test(text);
+  console.log(`${NAME}: ${outcome} (session ${session}); the report step: ${line || 'no line of (B)'}`);
+  if (outcome !== 'SUCCESS' || !passed) {
+    console.log(text.slice(0, 2000));
+    fail(`${NAME}: expected SUCCESS with (B)'s sequence PASSED`);
+  }
+  console.log(`ok  ${NAME}: SUCCESS, expected SUCCESS`);
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,73 @@
+# The Interoperability Test Bed (ITB) 1.30.0, for the acceptance net of gazelle-itb-bridge.
+# 1.30.0 is the first release that calls test services over REST (handlerApiType="REST"), and the version the
+# bridge's GITB types come from.
+#
+# Based on the official compose file of
+# https://www.itb.ec.europa.eu/docs/guides/latest/installingTheTestBed/
+# with three settings that file does not have and this net needs:
+#
+#   AUTOMATION_API_ENABLED=true      the REST API the scripts use (/api/rest/...) is opt-in.
+#   AUTOMATION_API_MASTER_KEY        a known master key, so that setup-itb.sh can create the domain and the
+#                                    community. The default below is published in this repository: it is fit
+#                                    for an instance on loopback and for nothing else. Set ITB_MASTER_KEY.
+#   extra_hosts on gitb-srv          the test engine calls the adapter on the host. Docker Desktop resolves
+#                                    host.docker.internal by itself, Linux needs this entry.
+#
+# The ports are published on loopback only and can be moved, for a second instance next to another one:
+#
+#   docker compose up -d                                          # UI on 9000, test engine on 8080
+#   ITB_UI_PORT=9100 ITB_SRV_PORT=8180 docker compose up -d       # the same variables for setup-itb.sh
+#
+# The project name is fixed here and is not the directory's name: another ITB started from a directory that
+# is also called itb would otherwise share this project, its containers and its volumes.
+# COMPOSE_PROJECT_NAME overrides it.
+name: gazelle-itb-bridge
+
+volumes:
+  gitb-repo:
+  gitb-dbdata:
+
+services:
+  gitb-redis:
+    image: isaitb/gitb-redis:1.30.0
+    restart: unless-stopped
+
+  gitb-mysql:
+    image: isaitb/gitb-mysql:1.30.0
+    restart: unless-stopped
+    volumes:
+      - gitb-dbdata:/var/lib/mysql
+    healthcheck:
+      test: "/usr/bin/mysql --user=root --password=$$MYSQL_ROOT_PASSWORD --execute \"SHOW DATABASES;\""
+      interval: 3s
+      retries: 50
+
+  gitb-srv:
+    image: isaitb/gitb-srv:1.30.0
+    restart: unless-stopped
+    environment:
+      # the address an adapter answers to (Gitb-Reply-To); the adapter runs on the host
+      - CALLBACK_ROOT_URL=http://localhost:${ITB_SRV_PORT:-8080}/itbsrv
+    ports:
+      - "127.0.0.1:${ITB_SRV_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  gitb-ui:
+    image: isaitb/gitb-ui:1.30.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ITB_UI_PORT:-9000}:9000"
+    environment:
+      - THEME=ec
+      - AUTOMATION_API_ENABLED=true
+      - AUTOMATION_API_MASTER_KEY=${ITB_MASTER_KEY:-gazelle-itb-bridge-local-key}
+    volumes:
+      - gitb-repo:/gitb-repository
+    depends_on:
+      gitb-redis:
+        condition: service_started
+      gitb-mysql:
+        condition: service_healthy
+      gitb-srv:
+        condition: service_started

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="helloGazelle" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>Hello Gazelle through the adapter</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Runs the RU simulator's sequence Hello Gazelle from ITB: setup, resume after its additional instructions, then wait for the simulation report. The test case succeeds when the simulator reports PASSED.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<steps>
+		<!--
+			GazelleSimAdapter (domain parameter, set by deploy-suite.sh) is the address under which gitb-srv
+			reaches the adapter (gazelle-itb-bridge); HelloGazelleSimulator is the address under which the
+			*adapter* reaches the simulator.
+		-->
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+
+		<send id="setup" stopOnError="true" desc="Set up the simulation (Simulation Service API: POST /simulations)" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{HelloGazelleSimulator}</input>
+			<input name="sequenceId">'Hello Gazelle'</input>
+			<input name="message">'Hello Gazelle, from an ITB test case.'</input>
+		</send>
+
+		<!--
+			The simulator answers setup with AdditionalInstructions. The adapter cannot prompt anyone, so the
+			instruction is logged here; a sequence that needs the operator would show it in an interact step.
+		-->
+		<if desc="The simulator returned additional instructions">
+			<cond>$setup{outcome} = 'AdditionalInstructions'</cond>
+			<then>
+				<log>$setup{instruction}</log>
+				<send id="resume" stopOnError="true" desc="Resume the simulation (POST /simulations/{id}/resume)" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+					<input name="simulator">$DOMAIN{HelloGazelleSimulator}</input>
+					<input name="operation">'resume'</input>
+					<input name="simulationId">$setup{simulationId}</input>
+				</send>
+			</then>
+		</if>
+
+		<receive id="report" desc="Wait for the simulation report (the simulator's callback)" from="MaestroSUT" to="GazelleSimulator" txnId="t1"/>
+		<etxn txnId="t1"/>
+
+		<verify handler="StringValidator" desc="Check that the simulator reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+	<output>
+		<success>
+			<default>"The Gazelle simulator ran the sequence and reported PASSED."</default>
+		</success>
+	</output>
+</testcase>

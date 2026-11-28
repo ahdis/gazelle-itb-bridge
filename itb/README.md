@@ -1,0 +1,323 @@
+# The acceptance net
+
+What shows that the bridge works against a real ITB: the test suite `gazelleSim`, an ITB to deploy it to, scripts
+that run its test cases and know the expected results, a walkthrough of ITB's user interface, and a comparison of
+two adapters. Everything here runs on loopback against local test instances.
+
+```
+itb/
+  docker-compose.yml      ITB 1.30.0
+  setup-itb.sh            a fresh ITB: domain, community, specification, actor, organisation, system, the suite
+  deploy-suite.sh         the suite and its four domain parameters, on an ITB that is set up
+  use-adapter.sh          point ITB at the bridge, at the Python reference adapter, or at a URL
+  run-gazelle-sim.sh  run-mcsd.sh  run-iua-person.sh  run-timeout.sh     the runs
+  run-net.sh              all of them, and a summary to compare two adapters with
+  check-public.sh         nothing secret, local or private in what is published
+  env.sh                  the defaults of all scripts
+  testsuite/gazelle-sim/  the test suite (GITB TDL)
+  simulators/             what the mCSD runs need: a Directory stub, a start script for the Gazelle mCSD simulator
+  ui/                     the walkthrough of ITB's user interface (Playwright)
+  out/                    run output, not tracked
+```
+
+## What runs where
+
+| Port | What | Started by |
+|---|---|---|
+| 9000 | ITB's user interface and REST API (`gitb-ui`) | `docker compose up -d` |
+| 8080 | ITB's test engine (`gitb-srv`); the adapter answers to `http://localhost:8080/itbsrv` | the same |
+| 8161 | the bridge, the adapter ITB uses by default | you, see [Build and start](../README.md#build-and-start) |
+| 8160 | the Python reference adapter, if you have it (it is in the private repository `maestro-tutorial`) | you |
+| 8081 | Hello Gazelle simulator | you, [below](#hello-gazelle) |
+| 8648 | Gazelle mCSD simulator | `simulators/start-mcsd-simulator.sh` |
+| 8649, 8659 | the Directory under test, and one without `traceparent` | `simulators/mcsd-directory-sut.py` |
+| 8102, 8091 | ch-iua Authorization Server simulator (B) and the ch-oidc test realm: **private**, see [ch-iua](#ch-iua-private) | their own repositories |
+
+ITB runs in Docker and reaches the adapter as `host.docker.internal:8161`. The adapter and the simulators run on
+the host and reach each other on `127.0.0.1`. The scripts start none of these and stop none: they check that the
+adapter and the simulators of a run answer, and say what is missing.
+
+## Setting up ITB
+
+### A fresh instance
+
+```bash
+docker compose -f itb/docker-compose.yml up -d
+itb/setup-itb.sh
+```
+
+or, next to another ITB that holds 9000 and 8080:
+
+```bash
+ITB_UI_PORT=9100 ITB_SRV_PORT=8180 docker compose -f itb/docker-compose.yml up -d
+ITB_UI_PORT=9100 ITB_SRV_PORT=8180 itb/setup-itb.sh
+export ITB_URL=http://localhost:9100            # for every script below
+```
+
+`docker-compose.yml` is the official ITB compose file with three settings it does not have, each of which stops
+you otherwise:
+
+- `AUTOMATION_API_ENABLED=true` on `gitb-ui`: the REST API is opt-in.
+- `AUTOMATION_API_MASTER_KEY`: a known master key, with which `setup-itb.sh` creates the domain and the community.
+- `extra_hosts: host.docker.internal:host-gateway` on `gitb-srv`: on Linux the test engine does not reach an
+  adapter on the host without it.
+
+It also publishes both ports on `127.0.0.1` only, and fixes the compose project name to `gazelle-itb-bridge`
+(`COMPOSE_PROJECT_NAME` overrides): a project named after the directory would be `itb`, the name any other ITB
+checkout in a directory `itb` has, and the two would share containers and volumes.
+
+`setup-itb.sh` creates a domain, a community, a specification, the actor `MaestroSUT`, an organisation, a system
+and the conformance statement, enables the REST API for the community, and calls `deploy-suite.sh`. Starting tests
+over the REST API is allowed per community and cannot be switched on over the API: the script writes the flag to
+ITB's database and restarts `gitb-ui` (the supported way is the checkbox *Allow automation API usage* in the
+community's settings). It stops, and changes nothing, on an instance where the specification exists already.
+
+**The keys are published.** The master key `gazelle-itb-bridge-local-key` and the API keys `gzl-domain`,
+`gzl-community`, `gzl-spec`, `gzl-actor`, `gzl-org`, `gzl-system` (in `env.sh`) are fixed so that no script needs
+configuration. They are in this repository for everybody to read. That is fine for an instance on loopback and
+for nothing else: set `ITB_MASTER_KEY` before the first `up`, and other keys, for anything reachable.
+
+Remove the instance with `docker compose -f itb/docker-compose.yml down -v` (with the same
+`COMPOSE_PROJECT_NAME`, if you set one).
+
+### An ITB you have already
+
+Skip the compose file and `setup-itb.sh`. Enable the REST API (`AUTOMATION_API_ENABLED`, and *Allow automation API
+usage* in your community's settings), then deploy to your specification with your community's key:
+
+```bash
+ITB_URL=http://localhost:9000 ITB_COMMUNITY_KEY=<community key> ITB_SPECIFICATION=<specification key> itb/deploy-suite.sh
+```
+
+The runs then need `ITB_ORG_KEY`, `ITB_SYSTEM` and `ITB_ACTOR` of a system with a conformance statement for the
+suite's actor `MaestroSUT`.
+
+### deploy-suite.sh and use-adapter.sh
+
+`deploy-suite.sh` zips `testsuite/gazelle-sim/` as it is in the working tree, deploys it, and sets four domain
+parameters. A parameter is created with `PUT /api/rest/configure/domain`; for one that exists ITB answers `400`
+with `error_code` 523, and the script updates it with `POST`. The suite keeps its ids, so a second deploy replaces
+the test cases by the same ones.
+
+| Parameter | Default | Variable |
+|---|---|---|
+| `GazelleSimAdapter` | `http://host.docker.internal:8161`, the bridge as ITB reaches it | `GAZELLE_SIM_ADAPTER_URL`, or derived from `GAZELLE_SIM_ADAPTER` |
+| `HelloGazelleSimulator` | `http://127.0.0.1:8081` | `HELLO_GAZELLE_URL` |
+| `IuaAsSimulator` | `http://127.0.0.1:8102` | `IUA_AS_SIMULATOR_URL` |
+| `McsdSimulator` | `http://127.0.0.1:8648/mcsd-simulator` | `MCSD_SIMULATOR_URL` |
+
+The three simulator addresses are how the *adapter* reaches a simulator, not ITB.
+
+```bash
+itb/use-adapter.sh bridge      # GazelleSimAdapter = http://host.docker.internal:8161
+itb/use-adapter.sh python      # GazelleSimAdapter = http://host.docker.internal:8160
+itb/use-adapter.sh http://127.0.0.1:8170       # any adapter; loopback becomes host.docker.internal
+```
+
+The next test session uses the new value; ITB needs no restart. ITB's REST API has no operation that reads a
+domain parameter, so the script prints what it set.
+
+### The administrator and a vendor account (for the walkthrough)
+
+`setup-itb.sh` creates no user. For the [walkthrough](#the-ui-walkthrough), once, on a fresh instance:
+
+1. Open http://localhost:9000 and log in as `admin@itb` with the one-time password from the log of `gitb-ui`
+   (`docker compose -f itb/docker-compose.yml logs gitb-ui | grep -A2 one-time`). Set a new password.
+2. In the *Startup configuration wizard* choose **Skip the samples** and **Enable the REST API**, then **Apply
+   configuration**.
+3. *Community management* → *Gazelle* → *Gazelle test organisation* → tab *Users* → **Create user**: a name, the
+   username `vendor@example.org`, role **User**, a one-time password.
+4. Log out, log in as `vendor@example.org`, set a new password. That password is what the walkthrough takes from
+   `ITB_VENDOR_PASSWORD`. It belongs in no file of this repository.
+
+## The simulators
+
+### Hello Gazelle
+
+Public, in [ehealthsuisse/ru-simulation-api](https://github.com/ehealthsuisse/ru-simulation-api), subproject
+`hello-gazelle-simulator`. JDK 25.
+
+```bash
+git clone https://github.com/ehealthsuisse/ru-simulation-api
+cd ru-simulation-api/hello-gazelle-simulator
+mvn -B -DskipTests -Dmaven.javadoc.skip=true -Dquarkus.container-image.build=false package
+cd target/quarkus-app
+java -Dquarkus.http.port=8081 -Dwebsocket.url.base=ws://127.0.0.1:9/service-registration -jar quarkus-run.jar
+```
+
+Two settings: the port, and a `websocket.url.base` where nothing listens, because the simulator otherwise tries to
+register itself with a service registry (the failed connection is logged every 30 s and does no harm). Start it
+from the jar's directory: Quarkus reads `./config/application.properties` from the working directory.
+
+### mCSD
+
+Public, [mcsd-fhir-simulators](https://gitlab.inria.fr/gazelle/public/simulation/mcsd-fhir-simulators) on GitLab
+Inria. JDK 21. `simulators/start-mcsd-simulator.sh` has the clone and build commands in its header, and explains
+the four settings it overrides for a local run.
+
+```bash
+MCSD_HOME=/path/to/mcsd-fhir-simulators JAVA_HOME=<jdk21> itb/simulators/start-mcsd-simulator.sh   # 8648
+itb/simulators/mcsd-directory-sut.py &                         # 8649, the Directory under test
+itb/simulators/mcsd-directory-sut.py 8659 --no-traceparent &   # 8659, for the run that must fail
+```
+
+`mcsd-directory-sut.py` is a stub in Python's standard library, not an mCSD Directory: it answers ITI-130 creates,
+updates, deletes and transactions with the envelope the simulator grades (status, `Location`, `ETag`,
+`Last-Modified`, and a `traceparent` response header), keeps resources in memory, and validates nothing. It also
+answers the simulator's IUA token request with a fixed placeholder string, so that a run stays local.
+
+### ch-iua (private)
+
+`iuaHcpTokenSelfTest`, both runs of `iuaHcpTokenPerson` and the timeout run need the ch-iua Authorization Server
+simulator (B) of `ahdis/ch-iua-simulator`, which is not public, with the ch-oidc test realm of
+`ahdis/ch-oidc-simulator` behind it. They stay in the suite because they are the only test cases that exercise a
+BOOLEAN simulation parameter and the interaction relay. What a run expects of them:
+
+- (B) answers at `IUA_AS_SIMULATOR_URL` (default `http://127.0.0.1:8102`), with its realm on 8091;
+- `CH_IUA_SIMULATOR` is a checkout with the reference client `iua-client.py` (default: the directory
+  `ch-iua-simulator` next to this repository);
+- `IUA_AS_SIM_WORK` (default `/tmp/ch-iua-as-sim`) is (B)'s work directory, where (B) writes its copy of the
+  reference client when it starts: a public JWK Set, which the scripts send as the onboarding value, and a key
+  file, whose *path* they pass to `iua-client.py`. Nothing of it is copied or printed.
+
+Without them: **`SKIP_IUA=1`** leaves these runs out, and each is listed as skipped. Without `SKIP_IUA`, a missing
+simulator or checkout is an error that names what is missing.
+
+## The runs
+
+Every script first checks that the adapter answers `GET /getModuleDefinition`, and stops with the bridge's build
+and start commands if not. `GAZELLE_SIM_ADAPTER` (default `http://127.0.0.1:8161`) names the adapter the *script*
+talks to; ITB uses the one in its parameter `GazelleSimAdapter`. A single script trusts you that the two agree;
+`run-net.sh` sets the parameter itself. Each script prints, per session, the result next to the expected one
+(`ok` or `!!`), every step with its result and every report item with its level, and exits `0` only if every result
+is the expected one.
+
+| Script | Runs | Expected |
+|---|---|---|
+| `itb/run-gazelle-sim.sh` | `helloGazelle` | SUCCESS |
+| | `helloGazelleUnknownSequence` | FAILURE at the setup step: the simulator refuses the sequence with HTTP 500 |
+| | `iuaHcpTokenSelfTest` (ch-iua) | SUCCESS, (B) grades 21 checks PASSED |
+| `itb/run-mcsd.sh` | `mcsdDirectory`, once per Directory sequence (seven) | SUCCESS each, `ITI-130 - PASSED` items |
+| | the first sequence against the Directory without `traceparent` | FAILURE, `Invalid traceparent` items |
+| `itb/run-iua-person.sh` (ch-iua) | `iuaHcpTokenPerson`, the acknowledgement delegated to the adapter and completed at its `/interactions` | SUCCESS |
+| `SKIP=1 itb/run-iua-person.sh` (ch-iua) | the same with the acknowledgement skipped | SUCCESS, no acknowledgement step |
+| `itb/run-timeout.sh` (ch-iua) | `iuaHcpTokenPerson` delegated, `acknowledgeTimeout` 5000 ms, nobody acknowledges | FAILURE at *Stop if nobody acknowledged in time* within 15 s, no resume step, nothing pending at the adapter |
+
+Variables, besides those of `env.sh` (`ITB_URL`, the keys, `GAZELLE_SIM_ADAPTER`):
+
+| Variable | Script | |
+|---|---|---|
+| `TEST_CASES="helloGazelle"` | `run-gazelle-sim.sh` | a subset |
+| `SEQUENCES="Transaction Bundle"`, `NEGATIVE=0` | `run-mcsd.sh` | a subset of the sequences (one per line); without the run that must fail |
+| `MCSD_DIRECTORY`, `MCSD_DIRECTORY_NO_TRACEPARENT` | `run-mcsd.sh` | the Directories' FHIR base URLs |
+| `SKIP=1` | `run-iua-person.sh` | skip the acknowledgement instead of delegating it |
+| `ACK_TIMEOUT_MS`, `TIME_LIMIT` | `run-timeout.sh` | the acknowledgement's timeout (5000) and the script's own limit in seconds (15). With a long timeout the script stops the session at its limit and exits non-zero |
+| `SKIP_IUA=1` | all | leave out what needs the ch-iua simulator |
+| `EXPECT="helloGazelle=FAILURE"` | `run-gazelle-sim.sh`, `run-mcsd.sh`, `run-iua-person.sh` | override an expectation, to see a script fail |
+
+The smallest run, on a fresh instance with the bridge and Hello Gazelle started:
+
+```bash
+TEST_CASES=helloGazelle itb/run-gazelle-sim.sh
+```
+
+`run-iua-person.sh` writes the client's log to `itb/out/iua-person-client.log`. It can contain tokens of the test
+session, which is why `itb/out/` is not tracked.
+
+## Two adapters: have they diverged?
+
+For whoever maintains the bridge and the Python reference adapter (`gazelle-sim-adapter.py` in the private
+`maestro-tutorial`, on 8160). A reader of this repository alone has nothing to compare with.
+
+```bash
+itb/run-net.sh bridge      # GazelleSimAdapter -> :8161, all runs, itb/out/net-bridge.txt
+itb/run-net.sh python      # GazelleSimAdapter -> :8160, all runs, itb/out/net-python.txt
+diff itb/out/net-bridge.txt itb/out/net-python.txt
+itb/use-adapter.sh bridge  # run-net.sh leaves the parameter at the adapter it ran with
+```
+
+`run-net.sh <label> [bridge|python|<url>]` points ITB at the adapter, runs the five runs of the table above, keeps
+everything they print in `itb/out/net-<label>.log`, and writes the summary `itb/out/net-<label>.txt`: the result
+lines, the step lines and the report item lines. **The two adapters have not diverged when `diff` prints
+nothing.** Any line counts, unless it is one of the three differences the [README](../README.md#the-interaction-relay)
+names as deliberate (a body that is not a JSON object, answers that are not strings, a posted `completed`); the
+net exercises none of them.
+
+The summary leaves out what changes from one run to the next, and nothing else:
+
+- every line that is not a result, step or item line: the scripts' own chatter (session ids, the issuer of a (B)
+  session, elapsed seconds, the client's exit) and ITB's session-log lines, which carry times;
+- the session id at the end of a result line;
+- every UUID, with a counter that follows it. The one place a UUID appears in an item is Hello Gazelle's answer to
+  the unknown sequence, `Error id <uuid>-<n>`, where `<n>` counts the simulator's errors. Two runs through the
+  *same* adapter differed in exactly this line, which is how it got into the filter.
+
+Report sizes and times are in no kept line. `SUMMARY_ONLY=1 itb/run-net.sh <label>` applies the filter again to
+an existing log.
+
+## The UI walkthrough
+
+A vendor runs two test cases in ITB's user interface; `itb/ui/` does it with Playwright (run here with Node.js 26).
+
+```bash
+(cd itb/ui && npm ci && npx playwright install chromium)        # once
+
+ITB_VENDOR_PASSWORD=... node itb/ui/mcsd.mjs          # mCSD ITI-130 Directory: press Start, read the report
+ITB_VENDOR_PASSWORD=... node itb/ui/iua-person.mjs    # ch-iua HCP Token Request, run by a person (ch-iua)
+```
+
+- `mcsd.mjs` expects SUCCESS with `ITI-130 - PASSED` in the report step. It needs what `run-mcsd.sh` needs.
+- `iua-person.mjs` is the person: it fills the onboarding dialog with the reference client, opens (B)'s
+  instructions with the view button, reads the issuer, closes both dialogs, runs `iua-client.py`, and expects
+  SUCCESS with (B)'s sequence PASSED. It needs what `run-iua-person.sh` needs (`CH_IUA_SIMULATOR`,
+  `IUA_AS_SIM_WORK`). Here the acknowledgement is ITB's own dialog, so the adapter sees the messaging steps only.
+
+Each script exits `0` only on the expected result, and prints the session id the page shows.
+
+| Variable | Default | |
+|---|---|---|
+| `ITB_VENDOR_PASSWORD` | none, required | the vendor's password. Without it a script exits with `2` before it opens a browser or writes a file |
+| `ITB_VENDOR_USER` | `vendor@example.org` | the account made [above](#the-administrator-and-a-vendor-account-for-the-walkthrough) |
+| `ITB_URL` | `http://localhost:9000` | |
+| `ITB_UI_SPECIFICATION` | the first statement | the name of the specification, if the vendor has several conformance statements |
+| `ITB_UI_TEST_URL` | | the address of the test's execution page, if it is not found by name |
+| `ITB_UI_HEADED=1` | | show the browser |
+
+**The password** is read from the environment and typed into the login form; it is not printed, not written to a
+file, and the browser's session is not stored: each script logs in again in a fresh context. Give it in the
+environment of the one command, from wherever you keep it, and not in a file here.
+
+The test case is found by name: the entry of the side menu that leads to *My conformance statements*, the
+statement, the run button on the test case's row. That, the dialogs' fields and how the page shows the result are
+ITB 1.30.0's markup and may differ in another version.
+
+Screenshots (`mcsd-*.png`, `iua-*.png`), (B)'s instructions and the client's log go to `itb/out/ui/`, which is not
+tracked.
+
+## Before you commit
+
+```bash
+itb/check-public.sh
+```
+
+It reads the tracked and the not-ignored files, and the lines added by commits that `origin/main` does not have,
+and fails on a path in somebody's home directory or a session scratch directory, a PEM private key, a Markdown
+link that leaves the repository, and the name of the private repository `maestro-tutorial` in a script, test or
+compose file. Naming it in prose, as here, is allowed.
+
+The suite itself is checked without ITB by `TestSuiteTest` in the Maven build: against `schema/gitb_tdl.xsd`, and
+against the bridge's module definition.
+
+## What was run, and what was not
+
+Every command above was run as written on 2026-11-28, with these exceptions:
+
+- `docker compose up -d` and `setup-itb.sh` with the default ports: run with `ITB_UI_PORT=9100 ITB_SRV_PORT=8180`
+  and their own project name instead, because another ITB held 9000 and 8080.
+- The Hello Gazelle clone, build and start commands: taken from the start script the simulator was started with;
+  the simulator was running already and was not started again.
+- The administrator's first login, the wizard and *Create user*: taken from the tutorial they were first done for;
+  the vendor account existed already.
+- `deploy-suite.sh` with keys of *an ITB you have already*: run with the default keys only.
+
+The results are in [acceptance.md](../acceptance.md).

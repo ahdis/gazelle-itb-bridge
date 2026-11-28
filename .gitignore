@@ -24,3 +24,7 @@ __pycache__/
 
 # Quarkus
 .quarkus/
+
+# the acceptance net: run output, the zipped suite, screenshots
+itb/out/
+itb/ui/node_modules/

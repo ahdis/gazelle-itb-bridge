@@ -1,0 +1,11 @@
+{
+  "name": "gazelle-itb-bridge-ui-walkthrough",
+  "version": "1.0.0",
+  "description": "The ITB user interface walkthrough of the acceptance net: a vendor runs two gazelleSim test cases in the browser.",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "playwright": "1.62.1"
+  }
+}

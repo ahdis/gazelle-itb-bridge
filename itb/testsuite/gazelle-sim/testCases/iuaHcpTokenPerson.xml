@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="iuaHcpTokenPerson" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>ch-iua HCP Token Request, run by a person</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Runs the ch-iua Authorization Server simulator (B), sequence HCP Token Request, for an Authorization Client that a person operates: ITB shows (B)'s instruction, the person acknowledges it, then runs the client against the session's issuer while (B) waits. Succeeds when (B) reports PASSED.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<variables>
+		<!-- the client under test, onboarded at setup: its client_id and public JWK Set -->
+		<var name="clientId" type="string"/>
+		<var name="clientJwks" type="string"/>
+		<!-- the ch-oidc realm client that logs the user in -->
+		<var name="idpClientId" type="string"><value>ch-oidc-test-client</value></var>
+		<!-- true when started over the REST API, which cannot acknowledge an interaction -->
+		<var name="skipInteractions" type="boolean"><value>false</value></var>
+		<!-- true when started over the REST API by someone who completes the acknowledgement through the
+		     adapter (GET/POST /interactions), as run-iua-person.sh does -->
+		<var name="delegateInteractions" type="boolean"><value>false</value></var>
+		<!-- how long to wait for the acknowledgement, in milliseconds (10 minutes), in the dialog or at the adapter -->
+		<var name="acknowledgeTimeout" type="number"><value>600000</value></var>
+	</variables>
+	<steps>
+		<interact id="onboarding" desc="Onboard the Authorization Client under test" inputTitle="Onboard your Authorization Client">
+			<request desc="client_id of your Authorization Client">$clientId</request>
+			<request desc="Its public JWK Set (JSON)" inputType="MULTILINE_TEXT">$clientJwks</request>
+		</interact>
+
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+
+		<send id="setup" stopOnError="true" desc="Set up HCP Token Request for the onboarded client" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{IuaAsSimulator}</input>
+			<input name="sequenceId">'HCP Token Request'</input>
+			<input name="client_id">$clientId</input>
+			<input name="client_jwks">$clientJwks</input>
+			<input name="idp_client_id">$idpClientId</input>
+			<input name="wait_seconds">'120'</input>
+		</send>
+		<!-- in the session log too, so that a script standing in for the person can read the issuer -->
+		<log>$setup{instruction}</log>
+
+		<!--
+			(B) waits for the client only after the resume, so the person reads the instruction here and
+			acknowledges it before starting the client.
+		-->
+		<!--
+			ITB's REST API cannot complete an interaction, so a run started over the API sets
+			skipInteractions=true (ITB's recommended pattern) and the person acts on the instruction
+			from the session log instead; see run-iua-person.sh.
+		-->
+		<interact id="acknowledge" desc="Run your Authorization Client against the simulator" inputTitle="Read (B)'s instructions, close this dialog, then run your client" skipped="$skipInteractions" handlerEnabled="$delegateInteractions" timeout="$acknowledgeTimeout" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST">
+			<!-- the instruction is long, so ITB shows it behind the view (magnifier) button -->
+			<instruct desc="(B)'s instructions (open them with the view button)" mimeType="text/plain">$setup{instruction}</instruct>
+			<!-- answered by the adapter only (completed=true); ITB keeps a handler output only if a request has its name -->
+			<request name="completed" desc="Completed through the adapter" included="$delegateInteractions"/>
+			<!-- delegated: the adapter holds the step until someone completes it at its /interactions -->
+			<handlerConfig>
+				<input name="interaction">'acknowledge'</input>
+				<input name="itbSession">$SESSION{sessionId}</input>
+				<input name="instruction">$setup{instruction}</input>
+			</handlerConfig>
+		</interact>
+		<!--
+			On a timeout ITB completes the step without an error and goes on. The adapter answers the request
+			completed with true when someone acknowledged; without it, stop instead of resuming (B) for nobody.
+			(handlerTimeout/handlerTimeoutFlag do not help: they limit the handler call, which returns at once.)
+		-->
+		<if desc="Stop if nobody acknowledged in time">
+			<cond>$delegateInteractions and not($acknowledge{completed} = 'true')</cond>
+			<then>
+				<log>"The acknowledgement timed out after " || $acknowledgeTimeout || " ms; (B) is not resumed."</log>
+				<exit success="false"/>
+			</then>
+		</if>
+
+		<send id="resume" stopOnError="true" desc="Acknowledged: resume the simulation, (B) waits for the client" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{IuaAsSimulator}</input>
+			<input name="operation">'resume'</input>
+			<input name="simulationId">$setup{simulationId}</input>
+		</send>
+
+		<receive id="report" desc="Wait for (B)'s grading report" from="MaestroSUT" to="GazelleSimulator" txnId="t1"/>
+		<etxn txnId="t1"/>
+
+		<verify handler="StringValidator" desc="Check that (B) reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+</testcase>
