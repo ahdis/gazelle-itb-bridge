@@ -213,7 +213,7 @@ Then, once a second, `GET http://127.0.0.1:8161/interactions?itbSession=<session
 
 ### What the runs settled
 
-Items [design.md](openspec/changes/add-interaction-relay/design.md) marked as not verified or an inference:
+Items [design.md](openspec/changes/archive/2026-11-28-add-interaction-relay/design.md) marked as not verified or an inference:
 
 - **The timeout sequence (D6).** As inferred: ITB completes the step itself after `acknowledgeTimeout`, calls
   nothing on the bridge until `finalize`, the test case exits, and `finalize` drops the interaction. (B) is not

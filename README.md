@@ -9,10 +9,10 @@ Quarkus 3.31.4, JDK 25. Status: phase 2. The messaging half (phase 1, change `ad
 archived): setup, resume, the wait for the report, and the SimulationReport as a GITB TAR, specified in
 [openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), with the reasons in
 that change's [design.md](openspec/changes/archive/2026-11-28-add-simulation-messaging/design.md) (decisions
-D1–D10, which the code comments cite). The interaction relay (phase 2, change `add-interaction-relay`): a delegated
+D1–D10, which the code comments cite). The interaction relay (phase 2, change `add-interaction-relay`, archived): a delegated
 `interact` step is held, listed and completed over [`/interactions`](#the-interaction-relay), specified in
-[specs/interaction-relay/spec.md](openspec/changes/add-interaction-relay/specs/interaction-relay/spec.md) with its
-[design.md](openspec/changes/add-interaction-relay/design.md). How both did against ITB is in
+[openspec/specs/interaction-relay/spec.md](openspec/specs/interaction-relay/spec.md) with its
+[design.md](openspec/changes/archive/2026-11-28-add-interaction-relay/design.md). How both did against ITB is in
 [acceptance.md](acceptance.md). The Python adapter `maestro-tutorial/itb/gazelle-sim-adapter.py` is the reference
 behaviour and still ITB's default. Plan and phases: `../gazelle-itb-bridge-plan.md` in the ahdis/gazelle workspace.
 
