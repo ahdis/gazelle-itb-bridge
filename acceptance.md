@@ -444,3 +444,289 @@ variables of `iuaHcpTokenPerson` and what the acknowledgement takes from them). 
 path, a PEM key block, a Markdown link out of the repository, and the private repository's name in a script under
 `itb/`, it exited `1` each time and named file and line; the same name in a Markdown file passed.
 
+
+## add-container (phase 4), 2026-11-28
+
+The bridge as a container next to ITB, with health endpoints, sessions that survive a restart and two optional
+tokens (change `add-container`, [design.md](openspec/changes/add-container/design.md)). Times are local (UTC+1);
+the container's own log is in UTC, one hour behind. No token and no password is in this section: where one was
+used, it was generated into a `/tmp` work directory of mode 700, read from there by the commands, and the directory
+was removed afterwards.
+
+**Task 7.3, the UI walkthrough through the container, is a driver step** (decided at the review of the proposal):
+it was not run by the apply and is not ticked in `tasks.md`. The commands for it are
+[below](#the-ui-walkthrough-task-73-a-driver-step-not-run).
+
+### What ran
+
+| | |
+|---|---|
+| ITB | the running 1.30.0 on 9000 and 8080 (compose project `itb`): no `docker compose` on it, not restarted; its parameter `GazelleSimAdapter` changed through `itb/use-adapter.sh` only, and its table `domainparameters` read with a `SELECT`. And a throwaway 1.30.0 from `itb/docker-compose.yml` on 9100 and 8180 (project `gazelle-itb-bridge-throwaway`), created and removed by this change |
+| Bridge, as a container | this repository at `154d6d3` (the code of the three commits `8b63358`, `dfe536f`, `154d6d3`), image `ghcr.io/ahdis/gazelle-itb-bridge:0.1.0-SNAPSHOT` built locally, not pushed. Three compose projects of this change, each created and removed by it: `gazelle-itb-bridge-acceptance` on 8162 (21:26:24 to 21:33), `gazelle-itb-bridge-nostore` on 8163 (sessions in memory, 21:28:31 for about a minute), `gazelle-itb-bridge-tokens` on 8163 (both tokens, 21:29 to 21:33) |
+| Bridge, as a jar | the jar of phase 3 on `127.0.0.1:8161`, PID 67260, started 16:49:26 by the driver: running before, throughout and after, never restarted. Jars of this change's build were started on 8163 four times for single checks and stopped by their PID each time |
+| Simulators | Hello Gazelle on 8081; ch-iua (B) on 8102 with the ch-oidc realm on 8091; Gazelle mCSD on 8648 with the Directory stubs on 8649 and 8659. All running before and after, none restarted |
+| Python adapter | on 8160, PID 67612, running throughout, not restarted |
+
+### The parameter `GazelleSimAdapter` of the running ITB
+
+Read from `gitb.domainparameters` in `itb-mysql` (a `SELECT`) where the table says so; otherwise the value
+`use-adapter.sh` printed with ITB's `200`.
+
+| Time | By | Value |
+|---|---|---|
+| before (21:26:33) | read | `http://host.docker.internal:8161` |
+| 21:26:37 | `itb/run-net.sh container http://127.0.0.1:8162` | `http://host.docker.internal:8162`, read at 21:27:54 |
+| about 21:28:32 | `itb/use-adapter.sh http://127.0.0.1:8163`, for the run against the container without a store | `http://host.docker.internal:8163` |
+| about 21:28:50 | `itb/use-adapter.sh bridge`, before the throwaway instance was made | `http://host.docker.internal:8161` |
+| 21:33:43 | `itb/use-adapter.sh bridge` (task 7.5) | `http://host.docker.internal:8161`, read |
+| about 21:34:25 | `itb/use-adapter.sh http://127.0.0.1:8163`, for the person's run against a jar with a token | `http://host.docker.internal:8163` |
+| about 21:34:40 | `itb/use-adapter.sh bridge` | `http://host.docker.internal:8161` |
+| 21:34:46, 21:36:55 | `itb/run-net.sh python-tokens python`, twice | `http://host.docker.internal:8160` |
+| 21:38:11 | `itb/use-adapter.sh bridge` | `http://host.docker.internal:8161`, read |
+| **at the end** | | **`http://host.docker.internal:8161`** |
+
+The other four parameters of that table were the same in every read: `HelloGazelleSimulator`
+`http://127.0.0.1:8081`, `IuaAsSimulator` `http://127.0.0.1:8102`, `McsdSimulator`
+`http://127.0.0.1:8648/mcsd-simulator`, and `FHIRValidator`, which is not of this project.
+
+### The image and the compose file (tasks 5.1 to 5.3)
+
+- `docker build --pull -f src/main/docker/Dockerfile.jvm` with an empty Docker configuration directory (no
+  credentials, no credential store): exit `0`. The base image was pulled anonymously.
+- A container of the image on 8163: `GET /getModuleDefinition` `200`; `GET /q/health/ready` `200` with
+  `session-store` `UP`; `id -u` 185 and PID 1 is `java -jar /deployments/quarkus-run.jar`, owned by 185; the store
+  directory is `drwx------` of that user and the file of a session created by `initiate` is `-rw-------`; health
+  status `healthy`; `docker stop` returned after 0.2 s with exit code 143. `docker history` names no token, secret
+  or password; the image's environment has `QUARKUS_HTTP_HOST=0.0.0.0` and
+  `BRIDGE_STORE_DIR=/var/lib/gazelle-itb-bridge` of ours and nothing else. Removed by its name with its volume.
+- The Maven build with `-Dquarkus.container-image.build=false` and without it: both exit `0`, 345 tests each;
+  `docker image ls -a` (22 images, with ids and creation times) was identical before, between and after.
+- `COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance BRIDGE_PORT=8162 docker compose -f
+  itb/docker-compose.bridge.yml up -d --build`: one container (`gazelle-itb-bridge-acceptance-bridge-1`), one
+  volume (`gazelle-itb-bridge-acceptance_sessions`), and the project's default network; 8162 bound on `127.0.0.1`
+  only (`lsof`); ready `200`; the ten other containers on the host with the start times they had before; the jar on
+  8161 still answered. In the container: `BRIDGE_PUBLIC_URL=http://127.0.0.1:8162`,
+  `BRIDGE_LOOPBACK_HOST=host.docker.internal`, both token variables empty.
+
+### Results through the container (`itb/run-net.sh container http://127.0.0.1:8162`, 21:26:37 to 21:27:54)
+
+Exit `0`; every script exited `0`; each run ran once.
+
+```
+$ diff itb/out/net-container.txt itb/out/net-bridge.txt
+$ diff itb/out/net-container.txt itb/out/net-python.txt
+```
+
+Both print nothing: **the summary through the container, 98 lines, is identical to the jar's and to the Python
+adapter's of phase 3.** During the run the jar's log did not grow (107 lines before and after).
+
+| Script | Baseline (phase 3) | Container | ITB session |
+|---|---|---|---|
+| `itb/run-gazelle-sim.sh`: `helloGazelle` | SUCCESS | SUCCESS | `f50ea2cf-e46d-41a8-b1d0-6944f5b25b31` |
+| `helloGazelleUnknownSequence` | FAILURE at setup | FAILURE | `6782ef1e-15fb-44c3-a8d1-c0f9ee596d24` |
+| `iuaHcpTokenSelfTest` | SUCCESS | SUCCESS | `2a5f3d60-6e7a-43ff-a794-47b6232f8d46` |
+| `itb/run-mcsd.sh`: seven sequences | 7 × SUCCESS | 7 × SUCCESS | `7476963a-ac34-49af-b124-5f062e5572a7`, `9d5534ad-d1ed-4592-ae20-783422c81012`, `ce8fb5ff-0b9a-48a2-9d9c-b37eceb7375b`, `94c2040d-7794-4fca-890b-a8c8c5b549dd`, `2d3ef3e4-0054-4682-8f5d-ad6c04908b95`, `bdf9c528-5e7d-4235-8750-e480fdc2f878`, `adc232d5-eed0-4b24-a95d-5aba4c9cd779` |
+| the run against the stub without `traceparent` | FAILURE | FAILURE | `84cb50bc-ae02-4c66-a4d4-333de4fa0b3d` |
+| `itb/run-iua-person.sh` (delegated) | SUCCESS | SUCCESS; acknowledged at `POST /interactions/4284a45c-216a-439e-884a-d22018fcabde` | `13fdd7ab-129b-4634-a6b6-1fce6a27152d` |
+| `SKIP=1 itb/run-iua-person.sh` | SUCCESS | SUCCESS | `df599487-ad80-4514-9342-38e9e272c32e` |
+| `itb/run-timeout.sh` | FAILURE, (B) not resumed, nothing pending | FAILURE at the stop step, about 6 s after the start call; pending while it ran; no resume step; nothing pending afterwards | `faeb23ce-55ad-4cfc-b900-bdf2d5e53616` |
+
+The container's log for the run: 14 `initiate`, 14 `finalize`, 12 reports received, all bound to
+`SimulationReportDTO`, 13 `notifyForMessage` answered `204` by ITB, no `WARN`, no `ERROR`. Its 31 calls were all
+rewritten and logged with both addresses:
+
+| Calls | Address in the request | Called at |
+|---|---|---|
+| 13 | `http://localhost:8080/itbsrv/api/gitb/notifyForMessage` (ITB's `Gitb-Reply-To`) | `http://host.docker.internal:8080/…` |
+| 2 + 1 | `http://127.0.0.1:8081/simulation/v1/simulations…` setup, and resume | `http://host.docker.internal:8081/…` |
+| 4 + 3 | `http://127.0.0.1:8102/…` setup, and resume | `http://host.docker.internal:8102/…` |
+| 8 | `http://127.0.0.1:8648/mcsd-simulator/…` setup | `http://host.docker.internal:8648/…` |
+
+The callback in each setup stayed `http://127.0.0.1:8162/simulation/v1/report?session=<id>`, and the twelve
+reports arrived there. After the run the store directory in the container was empty: every session was finalized.
+
+### The restart run (task 7.2, 21:28:11 to 21:28:20)
+
+`BRIDGE_CONTAINER=gazelle-itb-bridge-acceptance-bridge-1 GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162
+itb/run-restart.sh`, with `GazelleSimAdapter` at the container: **exit `0`, SUCCESS.**
+
+| | |
+|---|---|
+| ITB session | `153987a6-71f5-4b0f-b73b-362a40f73e79`, SUCCESS, seven steps, `ch-iua HCP Token Request - PASSED - coverage 54: graded 21, SKIPPED 0, MANUAL 5, owned by other sequences 28`; `iua-client.py all` exit 0 |
+| Interaction listed before the restart | `f9697e45-358f-4baa-b06d-382b3253ada6` |
+| Interaction listed after the restart | `f9697e45-358f-4baa-b06d-382b3253ada6`, the same |
+| Other containers | every one with the start time it had before; only `gazelle-itb-bridge-acceptance-bridge-1` has a new one |
+
+The container's log (UTC):
+
+```
+20:28:11,773 receive (interaction) 8608f0cf-… callId=cef6bdca-…: interaction f9697e45-… (acknowledge) pending for ITB session 153987a6-…
+20:28:12,829 gazelle-itb-bridge stopped in 0.022s
+20:28:13,711 session 8608f0cf-… loaded: 0 waiting receive(s), 0 buffered report(s), 1 pending interaction(s)
+20:28:13,711 session store /var/lib/gazelle-itb-bridge: 1 session(s) loaded
+20:28:13,765 gazelle-itb-bridge 0.1.0-SNAPSHOT … started in 0.423s. Listening on: http://0.0.0.0:8161
+20:28:14,510 interaction f9697e45-… (acknowledge) of 8608f0cf-… completed with []
+20:28:15,147 notifyForMessage 8608f0cf-… callId=cef6bdca-… result=SUCCESS -> HTTP 204
+20:28:19,408 notifyForMessage 8608f0cf-… callId=8361ce9f-… result=SUCCESS -> HTTP 204
+20:28:19,955 finalize 8608f0cf-…
+```
+
+ITB made no call to the bridge between the `receive` and the completion, and took the notification for the
+`callId` of before the restart.
+
+**Against a container without a store** (`gazelle-itb-bridge-nostore`, the same compose file with
+`BRIDGE_STORE_DIR` empty through an override file outside the repository, on 8163; it logged *sessions are in
+memory*): `run-restart.sh` **exited `1`** and said *The interaction is gone after the restart:
+97ff754a-508c-46af-aa55-8e73d7b1e3bc was pending before it, none is after it.* It stopped ITB's session
+`0fa2ff46-6b08-407e-9195-34dbb9974811` (result UNDEFINED, ended). The container was removed with its volume and
+network (`down -v`); 8163 was free.
+
+Also run: `itb/run-restart.sh` without `BRIDGE_CONTAINER` exits `2` with the usage and calls nothing; with a name
+no running container has, `2`; with `SKIP_IUA=1`, *skipped …* and `0`.
+
+### The UI walkthrough (task 7.3): a driver step, not run
+
+Not run by the apply. For the driver, with the vendor's password in the environment of each `node` command only:
+
+```bash
+COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance BRIDGE_PORT=8162 docker compose -f itb/docker-compose.bridge.yml up -d --build
+itb/use-adapter.sh http://127.0.0.1:8162
+ITB_VENDOR_PASSWORD=... node itb/ui/mcsd.mjs
+ITB_VENDOR_PASSWORD=... node itb/ui/iua-person.mjs
+itb/use-adapter.sh bridge
+COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance docker compose -f itb/docker-compose.bridge.yml down -v
+```
+
+Expected as in phase 3: both exit `0`, SUCCESS with `ITI-130 - PASSED`, and SUCCESS with (B)'s sequence PASSED;
+screenshots in `itb/out/ui/`; `docker logs gazelle-itb-bridge-acceptance-bridge-1` shows the two sessions with
+rewritten addresses, and the jar's log does not grow. The acceptance container of this record was removed in task
+7.5, so the first command makes it again from the image that is still local.
+
+### The tokens against a real ITB (task 7.4, throwaway instance, about 21:29 to 21:33)
+
+`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-throwaway ITB_UI_PORT=9100 ITB_SRV_PORT=8180`, `docker compose -f
+itb/docker-compose.yml up -d`, `itb/setup-itb.sh`: every call `200`. A bridge container
+(`gazelle-itb-bridge-tokens`, 8163) with both tokens, each 64 hexadecimal characters from `openssl rand`.
+
+| Step | Result |
+|---|---|
+| The container without a token in the request | `GET /q/health/ready` `200`; `GET /getModuleDefinition` `401` |
+| `GazelleSimAdapter` registered as a test service: type messaging, API REST, header `Authorization`, value `Bearer <messaging token>`, with the call ITB's user interface makes (`POST /api/domains/1/services`, form fields, an administrator's session) | `200`; the parameter keeps its name and value and is flagged a test service; ITB stores the header value of 71 characters as 108 |
+| `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh` without `BRIDGE_MESSAGING_TOKEN` in the script's environment | exit `2`, before any call to ITB: *The adapter … refused GET /getModuleDefinition (401): it runs with a messaging token. Set BRIDGE_MESSAGING_TOKEN …* |
+| the same with `BRIDGE_MESSAGING_TOKEN` | **SUCCESS**, five steps, `LOG to console. - PASSED` (ITB session `3b35e683-953c-426e-af6a-ca61904a4c78`). The container's log: `initiate`, setup, resume, the report (841 bytes, PASSED: the callback carries no token), `notifyForMessage` to `http://host.docker.internal:8180/…` `204`, `finalize`; no refusal for any of ITB's calls |
+| The header removed from the registration (`POST /api/domains/1/services/1` without the header fields: `200`, the header columns `NULL`), then the same run | the script exits `1`: ITB gave its start call no answer (*Empty reply from server*, about 75 s later). The container's log: `POST /initiate refused: 401, no valid bearer token`. ITB's test engine: `Remote service returned non-success status code: 401` at `RemoteMessagingModuleRestClient.initiate`; `gitb-ui`: *Configuration failure of test session [a10dc806-38a3-4455-b24d-4141178eb11b]* |
+| `GET /interactions` on the container | without a token `401`; with the interactions token `200` and `[]`; with the messaging token `401` |
+| The tokens in the container's log, in `itb/out/`, in the repository | none (`grep` with the values read from their files) |
+
+Removed: the token container and the throwaway instance, each with `down -v` for its own project; no container,
+volume or network of either left; 9100, 8180 and 8163 free; the other containers with their earlier start times.
+
+How the administrator's session was made, for whoever repeats it: the one-time password of `admin@itb` from the
+log of the throwaway `gitb-ui`, replaced with a generated one by `POST /api/oauth/replacePassword` (form fields
+`email`, `password`, `old_password`), which answers with the access token the user interface sends as a bearer
+token. Password and access token were in the work directory only.
+
+**The person's run with an interactions token** (requirement *The scripts send the tokens when they are set*),
+against the running ITB and a jar of this change on 8163 started with `BRIDGE_INTERACTIONS_TOKEN`:
+
+| Run | Result |
+|---|---|
+| `itb/run-iua-person.sh` without the variable | exit `2`, before a session is started: *The adapter … refused GET /interactions (401): it runs with an interactions token. Set BRIDGE_INTERACTIONS_TOKEN …* |
+| with `BRIDGE_INTERACTIONS_TOKEN` | exit `0`, SUCCESS (`a1129c07-fecc-43ff-acd8-020e10461c2d`), acknowledged at `POST /interactions/a5406283-59cd-4934-b3b1-9e4dd1f1bb3d`; the token is in no line of the output and in no file of `itb/out/` |
+
+**The Python reference adapter with both variables set** (`itb/run-net.sh python-tokens python`), twice:
+
+- The first run (21:34:46) exited `1`: of its fourteen sessions one differed, `mcsdDirectory [Transaction Bundle]`
+  (`0e2449b5-21c0-4e90-8bf7-6189d6d6ba78`): ITB ended its step *Wait for the simulator's report* after thirty
+  seconds with `Unexpected error`, `HTTP connect timed out`. That is ITB's own call to the adapter on 8160, a call
+  the scripts and their variables have no part in. The cause was not looked into.
+- The second run (21:36:55) exited `0`, and its summary is identical to `net-python.txt` and to
+  `net-container.txt` (`diff` prints nothing): the Python adapter ignores the header.
+
+Without the variables the scripts' requests are the ones of before: the `curl --trace-ascii` of
+`GET /getModuleDefinition` and of `GET /interactions?itbSession=x` against the jar on 8161, with the command of
+the scripts before this change and through the new helper, are byte for byte the same.
+
+### Back to the jar (task 7.5, 21:33:43, and again at the end)
+
+`itb/use-adapter.sh bridge` (`200`), read back: `http://host.docker.internal:8161`. `TEST_CASES=helloGazelle
+itb/run-gazelle-sim.sh`: SUCCESS through the jar (`dba3bfb1-370d-4fbb-821a-bef22cd16d95`; the jar's log grew from
+107 to 114 lines, the Python adapter's stayed at 380), and once more after the last run of this record
+(`defbb132-b783-46f0-bb6e-5cd155c31591`, 114 to 121). `COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance docker
+compose -f itb/docker-compose.bridge.yml down -v` removed the container, its volume and its network.
+
+### What the runs settled
+
+Items [design.md](openspec/changes/add-container/design.md) marked as an estimate or an inference, and what
+differed from it:
+
+- **The rewrite works end to end** (D3, risk 1). All three simulators of the net took setup and resume addressed
+  to `Host: host.docker.internal:<port>`, ITB took `notifyForMessage` there, and the summary is the jar's.
+- **`/q` does not collide with the messaging service at `/`** (D2): both answer in one application; `HealthTest`
+  and every run above.
+- **Delayed notifications run after `shutdown()`** (D6): `NotifierStopTest`, and a jar that got `SIGTERM` right
+  after a completion was answered `200`, half a second before the notification was due: a listener in the place
+  of ITB received `POST …/notifyForMessage` 0.5 s later, then the process exited with 143.
+- **A pending interaction survives a restart and ITB notices nothing** (D5, an inference from phase 2): the
+  restart run.
+- **An empty token variable is no token** (D7): the compose file passes `BRIDGE_INTERACTIONS_TOKEN=` and
+  `BRIDGE_MESSAGING_TOKEN=`, and the whole net ran through that container.
+- **A simulator's callback needs no credentials** (D7, an inference): with both tokens set, Hello Gazelle's report
+  was taken.
+- **Differs: ITB answers `notifyForMessage` with `204`**, not `200` as task 7.2 words it. It did in every phase.
+- **Differs: a refused `initiate` is not a failed session in ITB.** The design expected *the session fails*. ITB
+  logs a configuration failure, never records the session, and leaves its REST start call without an answer; the
+  refusal is visible in the bridge's log and in the test engine's. A wrong or missing header on a hosted ITB will
+  therefore look like ITB hanging, not like a red test.
+- **Differs: a buffered report is stored as the report's text**, which for a JSON object is the body re-indented,
+  not the bytes received (D5). Read again at start it gives the same report and the same TAR
+  (`FileSessionStoreTest`, also for a body that is not JSON), and the report already holds this text and no other.
+- **Differs: `Http` is a singleton without a client proxy** (was application scoped), so that the notifier can
+  still post while the application's beans are destroyed.
+- **Addition: the scripts ask `GET /interactions` once before they start a session** (`require_interactions`, in
+  `run-iua-person.sh` when it delegates and in `run-timeout.sh`), so that a missing token ends the script before
+  ITB is called. It is one more request per run, the same bytes as the listing that follows.
+- **Addition: an unreadable store directory** (it cannot be created or listed at start) is treated as a failed
+  write: logged, sessions in memory, not ready until a write succeeds.
+- The compose project has a default network besides its container and volume; `down -v` removes all three. The
+  image also declares the base image's ports 8080 and 8443 as exposed; nothing listens on them.
+- ITB's test-service registration can be changed with the user interface's update call, and leaving the header
+  fields out clears the header. `itb/use-adapter.sh` was not run against a registered service here (the design
+  did).
+- Not settled: Linux (D3), and what ITB's health monitoring of a registered test service calls (D2).
+
+### Tests without ITB
+
+`mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install`: 345 test executions in 28
+classes, all green (219 in 17 after phase 3), and the same without the property. New, 126:
+
+| Class | Tests | |
+|---|---|---|
+| `LoopbackHostTest`, and one in `SetupTest` | 8 + 1 | setup, resume and `notifyForMessage` arrive at the stubs with the configured host in `Host` for `127.0.0.1` and `[::1]`; the callback URL and a loopback simulation parameter are passed on unchanged; the rewrite itself for the three loopback hosts, another host and no setting |
+| `HealthTest` | 3 | live and ready `UP` with sessions in memory, with no ITB and no simulator asked; the root path is still the messaging service |
+| `FileSessionStoreContractTest` | 49 | every test of `InMemorySessionStoreTest`, the two races included, against the store on disk; after each, a store opened on the same directory lists the same interactions and no temporary file is left |
+| `FileSessionStoreTest` | 38 | the scenarios of the session-persistence spec on a temporary directory: write and reload of an interaction, a waiting receive, a buffered report (the same TAR), the order of arrival; nothing on disk after `finalize`; a completed interaction gone; completed twice at once (20 repetitions); a cut-off file, another version, a file that names another session, a file of another name; a session of eight days ago; a directory made read-only (served from memory, not ready, ready after the next write); modes 700 and 600 |
+| `StoreOnDiskTest` | 7 | a restart in one test, over HTTP: the store bean destroyed and made again from the directory; an interaction, a waiting receive and a buffered report after it; `finalize`; readiness `503` and `200` around a failed write |
+| `NotifierStopTest` | 2 | what is scheduled is sent before the notifier stops |
+| `AuthenticationTest` and four classes with other profiles | 12 + 6 | every scenario of the api-authentication spec, with tokens generated per run: both tokens, one, the other, none, empty values; a refusal has no effect and is logged with its path and without a token |
+
+`StoreOnDiskTest`'s restart tests were also run with the store directory taken out of the profile: both failed,
+*the interaction is listed after the restart ==> expected: <1> but was: <0>*.
+
+Started jars of this build, each on 8163 and stopped by its PID: live and ready answered as the README says;
+with an interactions token the documented `curl` got `200` with the token and `401` with `WWW-Authenticate:
+Bearer` without it, and the log had the refusal and not the token.
+
+`itb/check-public.sh` exits `0` on the tree and on the commits not pushed.
+
+### The state everything was left in
+
+- `GazelleSimAdapter` of the running ITB: `http://host.docker.internal:8161`, read from the table.
+- The jar on `127.0.0.1:8161`, PID 67260, and the Python adapter on 8160, PID 67612: running, never restarted.
+  ITB (project `itb`), the simulators and every other container: running, with the start times they had before.
+- 8162, 8163, 8164, 9100 and 8180 are free. No container, volume or network of this change is left. The image
+  `ghcr.io/ahdis/gazelle-itb-bridge:0.1.0-SNAPSHOT` is in the local Docker only; nothing was pushed.
+- The `/tmp` work directories with the generated tokens and the throwaway administrator's password are removed.
+- Whether the container takes over 8161 from the jar is the driver's decision (design.md, Migration Plan); the
+  jar that runs there is still the build of phase 3, without this change.
+- The change is not archived.

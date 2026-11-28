@@ -110,21 +110,22 @@ Before: the container of 5.3 is up on 8162 (`gazelle-itb-bridge-acceptance`); th
 Python adapter on 8160, ITB and the simulators are up and stay up. Read `GazelleSimAdapter` from the running ITB's
 table before and after (a `SELECT`, as in phase 3).
 
-- [ ] 7.1 `itb/run-net.sh container http://127.0.0.1:8162`. Verify: exit `0`; `diff itb/out/net-container.txt
+- [x] 7.1 `itb/run-net.sh container http://127.0.0.1:8162`. Verify: exit `0`; `diff itb/out/net-container.txt
   itb/out/net-bridge.txt` and `diff itb/out/net-container.txt itb/out/net-python.txt` print nothing (baseline: 98
   lines each, identical); the container's log shows the sessions and the rewritten addresses; the jar's log did
   not grow during the run (requirement *The net runs against a bridge in a container*).
-- [ ] 7.2 `BRIDGE_CONTAINER=gazelle-itb-bridge-acceptance-bridge-1 GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162
+- [x] 7.2 `BRIDGE_CONTAINER=gazelle-itb-bridge-acceptance-bridge-1 GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162
   itb/run-restart.sh` with `GazelleSimAdapter` at the container. Verify: the id listed after the restart is the
   one listed before, ITB's session ends SUCCESS, the script exits `0`; the container's log shows the session
   loaded at start and the `notifyForMessage` answered `200`; then once more against a second container started
   without a store directory (`BRIDGE_STORE_DIR=` on a free port, its own project name): the script exits non-zero
   and says that the interaction is gone. Remove that second container.
-- [ ] 7.3 The UI walkthrough through the container: `itb/ui/mcsd.mjs` and `itb/ui/iua-person.mjs` as in phase 3,
+- [ ] 7.3 **Driver step** (decided at review, 2026-11-28: the driver runs it after the apply; not run by the
+  apply and not ticked by it). The UI walkthrough through the container: `itb/ui/mcsd.mjs` and `itb/ui/iua-person.mjs` as in phase 3,
   with `ITB_VENDOR_PASSWORD` from the driver in the environment of the command only. Verify: both end as in
   phase 3's record, the screenshots are in `itb/out/ui/`, and no file holds the password (`grep` over the
   repository and `itb/out/` for it prints nothing; run the `grep` with the value from the environment, not typed).
-- [ ] 7.4 The tokens against a real ITB, on a throwaway instance (`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-throwaway
+- [x] 7.4 The tokens against a real ITB, on a throwaway instance (`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-throwaway
   ITB_UI_PORT=9100 ITB_SRV_PORT=8180`, `itb/setup-itb.sh`): a container on a free port with both tokens generated
   into `/tmp`; `GazelleSimAdapter` registered as a REST messaging test service with the header `Authorization:
   Bearer <messaging token>` (the user interface's call, as in design D7); `TEST_CASES=helloGazelle
@@ -132,13 +133,13 @@ table before and after (a `SELECT`, as in phase 3).
   the registration → the session fails and the container's log shows `401` for `initiate`; `curl` to
   `/interactions` without and with the interactions token → `401`, `200`. Remove the instance with `down -v` and
   the container; `docker ps` afterwards shows the other containers with their earlier start times.
-- [ ] 7.5 Set `GazelleSimAdapter` back with `itb/use-adapter.sh bridge`, read it back
+- [x] 7.5 Set `GazelleSimAdapter` back with `itb/use-adapter.sh bridge`, read it back
   (`http://host.docker.internal:8161`), run `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh` through the jar
   (SUCCESS, the jar's log grows), and remove the acceptance container and its volume
   (`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance docker compose -f itb/docker-compose.bridge.yml down -v`).
   Verify: 8162 is free, PID 67260 still listens on 8161, the Python adapter on 8160, and no container or volume of
   this change is left.
-- [ ] 7.6 Record all of it in `acceptance.md`, section *add-container (phase 4)*: what ran, the results next to
+- [x] 7.6 Record all of it in `acceptance.md`, section *add-container (phase 4)*: what ran, the results next to
   the baseline, the restart run with the ids, the walkthrough, the token run, what the runs settled (the rewrite
   end to end, anything that differed from design.md), tests without ITB with their count, and the state everything
   was left in. Verify: `itb/check-public.sh` exits `0` and the section contains no token and no password.
