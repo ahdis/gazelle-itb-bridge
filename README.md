@@ -5,8 +5,11 @@ and waits for a Gazelle Simulation Service API simulator through the bridge, and
 it, so that a script can complete over HTTP what ITB's REST API cannot. Later, possibly, Gazelle validators as ITB
 validation services.
 
-Quarkus 3.31.4, JDK 25. Status: the messaging half works (phase 1, change `add-simulation-messaging`): setup, resume,
-the wait for the report, and the SimulationReport as a GITB TAR. A delegated `interact` step is acknowledged and not
+Quarkus 3.31.4, JDK 25. Status: the messaging half works (phase 1, change `add-simulation-messaging`, archived):
+setup, resume, the wait for the report, and the SimulationReport as a GITB TAR. What it does is specified in
+[openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), why it is built this way
+in the change's [design.md](openspec/changes/archive/2026-11-28-add-simulation-messaging/design.md) (decisions D1–D10, which the code comments cite), and how it did against
+ITB in [acceptance.md](acceptance.md). A delegated `interact` step is acknowledged and not
 completed yet (phase 2); for that the Python adapter `maestro-tutorial/itb/gazelle-sim-adapter.py` is still the
 reference. Plan and phases: `../gazelle-itb-bridge-plan.md` in the ahdis/gazelle workspace.
 

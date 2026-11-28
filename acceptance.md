@@ -58,7 +58,7 @@ No difference from the baseline was found, so nothing was fixed between the runs
 
 ### What the runs settled
 
-Items `design.md` marked as not verified, an estimate or an inference:
+Items [design.md](openspec/changes/archive/2026-11-28-add-simulation-messaging/design.md) marked as not verified, an estimate or an inference:
 
 - **The omitted `item`.** ITB accepts a TAR whose context items carry no `item` property (the bridge never writes
   an empty `item` array): 10 `notifyForMessage` calls answered `204`, 13 `send` TARs accepted. The TAR `date` with
