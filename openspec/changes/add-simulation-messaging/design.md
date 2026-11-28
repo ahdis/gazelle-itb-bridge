@@ -105,10 +105,21 @@ spec cites.
   be absent (**verified**, source). Probe results (**verified**): a full report binds, unknown properties are
   ignored (with `FAIL_ON_UNKNOWN_PROPERTIES` off), `{}` binds with a null result and empty lists, a `result`
   outside the enum fails (`No enum constant`), an explicit `"initiator": null` fails (`NullPointerException` in
-  the setter). Hence the spec's requirement *A report that is not a SimulationReport*.
+  the setter).
+- **A report that does not bind is mapped from the JSON tree.** A real simulator may send either of the two (a
+  hand-written one above all), and the Python adapter maps whatever it finds; the bridge is not to be stricter on
+  reports. The mapping rules are therefore written once against a small read-only view of a report (result,
+  sequence id, transactions with transaction, result, note, their validations with profile id and result, the
+  unexpected errors as text), with two implementations: over the business objects when the DTO binds, over the
+  `JsonNode` when it does not. In the second case the TAR gets one `WARNING` item, `report did not bind to
+  SimulationReportDTO: <first line of the exception>`. The simulator is answered `200` in both cases. Only a body
+  that is not a JSON object is answered `400` and delivered as `UNDEFINED` with an `ERROR` item and the body in
+  `report`. See the spec's requirements *A report the Gazelle model refuses* and *A callback body that is not a
+  JSON object*.
   Maestro depends on `simulation-client`, whose `SimulationCallbackController` takes a `SimulationReportDTO`
   (**verified**, sources and POMs), and Maestro runs all three simulators (**verified**, `../maestro-tutorial`), so
-  their reports bind (**inference**; task 5.4 checks it with reports recorded in the acceptance runs).
+  their reports are expected to bind (**inference**; task 5.4 checks it with reports recorded in the acceptance
+  runs). Nothing depends on it any more.
 - **The body as received is kept as text** next to the typed report: the context item `report` carries what the
   simulator sent, not a re-serialisation that would drop properties the DTO does not know and rewrite the date.
 
@@ -133,7 +144,8 @@ the simulator address has a trailing `/` removed.
 `SessionStore` (an interface, one in-memory implementation over a `ConcurrentHashMap`; phase 4 replaces the
 implementation) holds per bridge session: the reply-to address, ITB's own session id from
 `Gitb-Test-Session-Identifier` if sent (phase 2's `itbSession`, and the log), a queue of waiting `callId`s and a
-queue of buffered reports (each: the body as text, and the typed report or the reason it could not be read).
+queue of buffered reports (each: the body as text, and the typed report, or the JSON tree with the reason it did
+not bind, or nothing when the body is not a JSON object).
 `initiate` creates the session with a random UUID. Both `receive` and the callback end in the same step, under the
 session's lock: while both queues are non-empty, take the head of each and hand the pair to the notifier. This is
 the Python adapter's `deliver()` (**verified** there: Hello Gazelle posts its report while the resume call is still
@@ -161,12 +173,14 @@ returned).
 
 ### D7. Report mapping
 
-One class, pure functions, covered by unit tests without HTTP: typed report plus body text in, `TAR` out, as the
-spec's requirements *Result of the report*, *Items of the report* and *Unexpected errors of the report* state. The rules are the Python adapter's
-`report_tar()` (**verified**: its item lines are in the baseline output, e.g. `LOG to console. - PASSED - …`,
-`validation ch-iua-authorization-client@477fa9f: PASSED`, `ITI-130 - FAILED - Invalid traceparent: …`). An
-unexpected error is written as `unexpected error: ` plus the JSON of its `UnexpectedErrorDTO` (`name`, `message`,
-`cause`), cut at 300 characters.
+One class, pure functions, covered by unit tests without HTTP: the report view of D2 plus the body text in, `TAR`
+out, as the spec's requirements *Result of the report*, *Items of the report* and *Unexpected errors of the report*
+state. The rules are the Python adapter's `report_tar()` (**verified**: its item lines are in the baseline output,
+e.g. `LOG to console. - PASSED - …`, `validation ch-iua-authorization-client@477fa9f: PASSED`,
+`ITI-130 - FAILED - Invalid traceparent: …`). An unexpected error is written as `unexpected error: ` plus its JSON,
+cut at 300 characters: the JSON of its `UnexpectedErrorDTO` (`name`, `message`, `cause`) for a bound report, the
+entry as sent for one mapped from the tree. In the tree a property that is absent, null or of another JSON type
+than expected counts as absent, and an entry of a list that is not an object is skipped.
 
 ### D8. Configuration
 
@@ -206,11 +220,13 @@ callbacks run after the response, which cannot stage the early report. The tests
    and a non-numeric timeout ends in an unhandled exception.
 3. **A failure TAR of `send` always has the four context items** (empty where unknown); the Python adapter sends
    none for a missing `simulator` and only `httpStatus` for an unreachable simulator.
-4. **A report that does not bind is answered `400`** and delivered as `UNDEFINED` with an `ERROR` item; the Python
-   adapter answers `200` and maps whatever it finds.
-5. **Validation reports are read by `validationResult` only.** The Python adapter also accepts a property `result`
-   and skips entries that are not objects; no simulator of the net is known to need either (**estimate**).
-6. **The text of an unexpected error** is the typed error's JSON, not the raw entry's.
+4. **A report that does not bind to the Gazelle model is flagged, not refused**: it is mapped from the JSON tree as
+   the Python adapter maps it, answered `200`, and its TAR has one more item, a `WARNING` with the reason. Only a
+   body that is not a JSON object differs in status: `400` and an `UNDEFINED` TAR with an `ERROR` item, where the
+   Python adapter answers `200` and delivers an `UNDEFINED` TAR without items.
+5. **Validation reports are read by `validationResult` only**, bound or from the tree. The Python adapter also
+   accepts a property `result`; no simulator of the net is known to need it (**estimate**).
+6. **The text of an unexpected error** of a bound report is the typed error's JSON, not the raw entry's.
 7. **The context item `report`** is the body as received (re-indented by Jackson), not Python's `json.dumps`; the
    TAR `date` has the local offset instead of UTC.
 8. **A simulation parameter without a value** is sent with an empty string; the Python adapter sends `null`.
@@ -223,10 +239,11 @@ callbacks run after the response, which cannot stage the early report. The tests
 - [ITB treats the model's JSON differently from the Python adapter's: a property order, the omitted `item`, the
   offset in `date`] → the acceptance runs are the check; the mix-ins of D1 are the place to adjust, and the
   contract test pins what was found.
-- [A simulator's report does not bind to `SimulationReportDTO` although the Python adapter accepted it] → the
-  fallback of the spec keeps ITB from waiting (an `UNDEFINED` TAR with the reason), and task 5.4 adds each
-  simulator's recorded report as a test fixture. If one simulator needs it, the mapping can fall back to the JSON
-  tree for that report; not built until seen.
+- [A simulator's report does not bind to `SimulationReportDTO` although the Python adapter accepted it] → it is
+  mapped from the JSON tree with the same rules and a `WARNING` item, so the verdict is the simulator's either
+  way. Task 5.4 adds each simulator's recorded report as a fixture and says which of them bind.
+- [Two implementations of the report view can drift apart] → the unit tests of task 4.1 run every mapping case
+  through both, from the same JSON.
 - [The notify delay is a guess at what ITB needs] → it is the value that ran; configurable; D5 says what is not
   verified.
 - [Request size] Quarkus refuses bodies over 10 MB by default (**estimate**, documentation); a report with inline

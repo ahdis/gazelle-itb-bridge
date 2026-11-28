@@ -236,8 +236,8 @@ input `interaction` is a delegated `interact` step and SHALL NOT wait for a simu
 ### Requirement: Simulator callback
 
 The bridge SHALL accept the simulator's report at `POST /simulation/v1/report?session=<sessionId>`
-(`SimulationCallbackAPI`, body `SimulationReportDTO`), answering `200` for a session it knows and `404` for one it
-does not know.
+(`SimulationCallbackAPI`, body `SimulationReportDTO`), answering `404` for a session it does not know and, for a
+session it knows, `200` when the body is a JSON object and `400` when it is not.
 
 #### Scenario: A report for a known session
 
@@ -248,6 +248,11 @@ does not know.
 
 - **WHEN** the simulator posts a report with a `session` the bridge never created
 - **THEN** the answer is `404` and nothing is sent to ITB
+
+#### Scenario: A report the Gazelle model refuses
+
+- **WHEN** the simulator posts `{"result": "WEIRD"}` or a report with `"initiator": null` for a known session
+- **THEN** the answer is `200`
 
 ### Requirement: Delivery of the report to ITB
 
@@ -341,18 +346,49 @@ last), with a description that starts with `unexpected error:` and carries the e
 - **THEN** the TAR has an `ERROR` item that starts with `unexpected error:` and contains `boom`, and the counters
   count it as an error
 
-### Requirement: A report that is not a SimulationReport
+### Requirement: A report the Gazelle model refuses
 
-When the body posted to the callback of a known session cannot be read as a SimulationReport
-(`SimulationReportDTO`; for example a `result` outside the enum `Result`), the bridge SHALL answer `400` and SHALL
-still deliver a report to ITB for the next waiting `receive`: a TAR of result `UNDEFINED` with an `ERROR` item that
-says the report could not be read and why, and a context item `report` with the body as received.
+A JSON object that `SimulationReportDTO` cannot read (for example a `result` outside the enum `Result`, or an
+explicit `"initiator": null`) SHALL be mapped to a TAR by the same rules as any report, read from its JSON
+properties of the same names. The TAR SHALL have in addition one item of level `WARNING` that says the report
+did not conform to the model and why.
 
-#### Scenario: An unknown result value
+#### Scenario: A result outside the enum
 
-- **WHEN** the simulator posts `{"result": "WEIRD"}` for a known session with a waiting `receive`
+- **WHEN** the simulator posts `{"result": "WEIRD", "sequenceId": "s"}` and a `receive` waits
+- **THEN** ITB's callback receives a `notifyForMessage` whose TAR has result `UNDEFINED`, the context `result` =
+  `WEIRD` and `sequenceId` = `s`, the context item `report` with the JSON as sent, and one `WARNING` item that
+  names the reason
+
+#### Scenario: A passed report with a null initiator
+
+- **WHEN** the simulator posts a report with `result` = `PASSED` and one transaction report `transaction` =
+  `ITI-130`, `result` = `PASSED`, `note` = `ok`, `"initiator": null`, with a validation report `p1` / `PASSED`
+- **THEN** the TAR has result `SUCCESS`, the items `ITI-130 - PASSED - ok` and `validation p1: PASSED` at level
+  `INFO`, and one `WARNING` item; the counters are 2 assertions, 1 warning, 0 errors
+
+#### Scenario: Unexpected errors in such a report
+
+- **WHEN** the simulator posts `{"result": "WEIRD", "unexpectedErrors": [{"message": "boom"}]}`
+- **THEN** the TAR has an `ERROR` item that starts with `unexpected error:` and contains `boom`
+
+### Requirement: A callback body that is not a JSON object
+
+When the body posted to the callback of a known session is not a JSON object (not JSON, empty, an array or a
+scalar), the bridge SHALL answer `400` and SHALL still deliver a report to ITB for the next waiting `receive`: a TAR
+of result `UNDEFINED` with an `ERROR` item that says the body is not a SimulationReport, and a context item
+`report` with the body as received.
+
+#### Scenario: A body that is not JSON
+
+- **WHEN** the simulator posts the text `oops` for a known session with a waiting `receive`
 - **THEN** the simulator is answered `400`, and ITB's callback receives a `notifyForMessage` whose TAR has result
-  `UNDEFINED`, an `ERROR` item, and the context item `report` = `{"result": "WEIRD"}`
+  `UNDEFINED`, an `ERROR` item, and the context item `report` = `oops`
+
+#### Scenario: A JSON array
+
+- **WHEN** the simulator posts `[]` for a known session
+- **THEN** the simulator is answered `400` and the report delivered for the next `receive` has result `UNDEFINED`
 
 ### Requirement: Addresses
 
