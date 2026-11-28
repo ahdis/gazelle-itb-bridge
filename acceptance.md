@@ -423,6 +423,14 @@ not repeated against a fresh instance. `deploy-suite.sh` was not run with keys o
 A side effect on the machine: `npx playwright install chromium` for Playwright 1.62.1 removed an older Chromium
 (build 1255) from Playwright's cache as unused.
 
+### Driver verification
+
+Reported by the driver after `8cfca6a`; not run in the session that wrote the sections above. `mvn install`: 219
+tests, green. No password, home path or key in the commits `fd69ab8..8cfca6a`; `itb/check-public.sh` exits `0`.
+`itb/run-net.sh driver bridge` through the driver's own long-running bridge on 8161 (PID 67260, left running)
+exits `0` with all 14 runs as expected, and `itb/out/net-driver.txt` equals both `net-bridge.txt` and
+`net-python.txt`. `GazelleSimAdapter` stays at `http://host.docker.internal:8161`.
+
 ### Tests without ITB
 
 `mvn -B install`: 219 test executions in 17 classes, all green (213 in 16 after phase 2). New: `TestSuiteTest`,
