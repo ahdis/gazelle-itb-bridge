@@ -72,8 +72,8 @@ Consequences:
   operations. `void` operations answer `204` in JAX-RS; the headers come from an injected `HttpHeaders`.
 - Serialisation needs two adjustments, both by Jackson mix-ins registered on the application's mapper for
   `com.gitb.model` classes only: omit `null` properties, and omit an empty `item` list (the probe wrote
-  `"item": []` on a leaf content item, which the Python adapter never sent; whether ITB minds is **not verified**,
-  so the bridge does not send it). An empty string `value` stays (`"value": ""`, as the Python adapter sends it for
+  `"item": []` on a leaf content item, which the Python adapter never sent, so the bridge does not send it;
+  ITB accepts the TARs without it, **verified** 2026-11-28, `acceptance.md`). An empty string `value` stays (`"value": ""`, as the Python adapter sends it for
   an empty `instruction`).
 - `gitb-types-specs` 1.30.0 is a test dependency: a contract test reads `rest/gitb_ms.json` from the classpath and
   checks that each path answers with the declared method and success status, and that the JSON the bridge writes
@@ -96,8 +96,9 @@ spec cites.
 - **Setup and resume answer: read as a JSON tree, not as `SetupOutcomeDTO`.** `SetupOutcomeDTO` is polymorphic on
   the property `outcome`; a plain mapper cannot read it (`InvalidTypeIdException`, known type ids `[]`; it needs
   the sub-type registration of Gazelle's `JacksonSerDes`), and without `outcome` it cannot be read at all
-  (**verified**, probe). ch-iua (B) sends `outcome` (**verified**, `gazelle-sim-adapter.log`); whether Hello
-  Gazelle, which implements the API by hand, and mCSD do is **not verified**. The bridge therefore takes the
+  (**verified**, probe). ch-iua (B) sends `outcome` (**verified**, `gazelle-sim-adapter.log`), and so do Hello
+  Gazelle, which implements the API by hand, and mCSD (**verified** 2026-11-28, the bridge's log of the
+  acceptance runs, `acceptance.md`). The bridge nevertheless takes the
   outcome from the HTTP status, as the Python adapter does (201 / 202, **verified** there with all three
   simulators), and reads `simulationId` and `instruction` from the tree if the body is a JSON object.
 - **Report: `SimulationReportDTO`**, then its business objects (`SimulationReport`, `TransactionReport`,
@@ -118,8 +119,8 @@ spec cites.
   JSON object*.
   Maestro depends on `simulation-client`, whose `SimulationCallbackController` takes a `SimulationReportDTO`
   (**verified**, sources and POMs), and Maestro runs all three simulators (**verified**, `../maestro-tutorial`), so
-  their reports are expected to bind (**inference**; task 5.4 checks it with reports recorded in the acceptance
-  runs). Nothing depends on it any more.
+  their reports were expected to bind, and do: all ten reports of the acceptance runs bound (**verified**
+  2026-11-28; four of them are fixtures of `RecordedReportsTest`). Nothing depends on it any more.
 - **The body as received is kept as text** next to the typed report: the context item `report` carries what the
   simulator sent, not a re-serialisation that would drop properties the DTO does not know and rewrite the date.
 
@@ -157,7 +158,9 @@ ITB's documentation asks for the notification after `receive` returned (its READ
 adapter sends it from a thread that first sleeps 0.5 s, and that is the only timing **verified** against ITB.
 Whether ITB also accepts a notification that overtakes the `204` is **not verified** and the bridge does not rely
 on it: the notifier schedules the POST `bridge.notify-delay` (default 500 ms) after the pairing, on a scheduled
-executor, never on the request thread. A failed notification is logged and not retried, as today. The tests set
+executor, never on the request thread (two daemon threads). With 500 ms ITB accepted all ten notifications of the acceptance runs,
+  sent 508 to 541 ms after the pairing (**verified** 2026-11-28). A failed notification is logged and not retried,
+  as today. The tests set
 a short delay and assert the order (the stub records the notification only after the test's `receive` call has
 returned).
 
@@ -168,7 +171,8 @@ returned).
   the next real `receive`). Phase 2 replaces that branch by "hold it and offer it at `/interactions`".
 - The notifier's one method takes reply-to, `sessionId`, `callId` and a TAR; phase 2 calls it with the TAR of a
   completed interaction. `receive` reads `Gitb-Reply-To` from its own request and falls back to the session's, as
-  the Python adapter does for interactions.
+  the Python adapter does for interactions. A simulation report goes to the session's reply-to (the `initiate`
+  header, as the spec states), and to the `receive`'s own only when the session has none.
 - The TAR builder (context items, report items, counters) is shared; `completed` is already a declared output.
 
 ### D7. Report mapping
@@ -194,15 +198,18 @@ than expected counts as absent, and an entry of a list that is not an object is 
 | `bridge.notify-delay` | `500ms` | D5 |
 
 No secrets exist in this phase. Quarkus' default mapper ignores unknown properties and writes dates as ISO text
-(**estimate**, from the Quarkus documentation; the contract test in task 2.3 fixes it either way).
+with the offset (**verified** 2026-11-28, `ContractTest`). In a `@QuarkusTest` `${quarkus.http.port}` resolves to
+the port the test instance listens on, so the default public URL follows the real port there too (**verified**,
+`SetupTest`).
 
 ### D9. Project layout and tests
 
 One Maven module `ch.ahdis:gazelle-itb-bridge`, Quarkus 3.31.4 BOM, `maven.compiler.release` 25, extensions
-`quarkus-rest` and `quarkus-rest-jackson`; test scope `quarkus-junit5`, `rest-assured`, `awaitility`,
-`gitb-types-specs`. Repositories: Maven Central and the public Gazelle Nexus. Packages under
+`quarkus-rest` and `quarkus-rest-jackson`; test scope `quarkus-junit` (the name of `quarkus-junit5` since Quarkus
+3.31, as ch-iua declares it; **verified** 2026-11-28, the BOM), `rest-assured`, `awaitility`, `gitb-types-specs`. Repositories: Maven Central and the public Gazelle Nexus. Packages under
 `ch.ahdis.gazelle.itbbridge`: `gitb` (resource, module definition, TAR builder, notifier), `gazelle` (simulation
-client, callback resource, parameter typing), `session`, `report`.
+client, send handler, callback resource, parameter typing), `session`, `report`; the one outgoing HTTP client
+(`Http`) is in the root package, used by the simulation client and the notifier.
 
 Stubs are JDK `com.sun.net.httpserver.HttpServer` instances started by a Quarkus test resource: a stub simulator
 whose answers a test sets per case and which can post a report to the bridge *before* it answers a resume (the
@@ -248,14 +255,17 @@ callbacks run after the response, which cannot stage the early report. The tests
   verified.
 - [Request size] Quarkus refuses bodies over 10 MB by default (**estimate**, documentation); a report with inline
   validation content or a FILE parameter could exceed it, the Python adapter has no limit. → the sizes of the
-  reports seen in the acceptance runs are recorded; the limit is raised only if one comes near it.
+  reports seen in the acceptance runs are recorded (`acceptance.md`: 28 267 bytes at most, **verified**
+  2026-11-28); the limit is raised only if one comes near it.
 - [Root paths] a later validation service also has `/getModuleDefinition`; it gets a prefix. Moving messaging
   under a prefix changes the domain parameter and is cheap in phase 3, when the parameter changes anyway.
 - [Gazelle artifacts come from a third-party Nexus] → versions are pinned to those ch-iua builds with; `~/.m2`
   already has them on this machine.
 - [Switching the domain parameter touches a running ITB] → one `POST /api/rest/configure/domain` with the
   community key (`gzl-community`), the update operation in ITB 1.30.0's own REST API description (**verified**,
-  read at `http://localhost:9000/api/rest`; not yet run), set back and read back in the same task. Sessions the
+  read at `http://localhost:9000/api/rest`; run twice on 2026-11-28, answered `200`, effective for the next
+  session), set back and read back in the same task. The REST API has no operation that reads a domain parameter;
+  it is read back with a `SELECT` on `gitb.domainparameters` in the `itb-mysql` container. Sessions the
   user starts through the Python adapter in between would go to the bridge.
 
 ## Migration Plan

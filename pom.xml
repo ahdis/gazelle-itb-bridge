@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>ch.ahdis</groupId>
+  <artifactId>gazelle-itb-bridge</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+
+  <name>gazelle-itb-bridge</name>
+  <description>
+    Gazelle Simulation Service API simulators as GITB messaging services of the EU Interoperability Test Bed (ITB).
+  </description>
+  <url>https://github.com/ahdis/gazelle-itb-bridge</url>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <compiler-plugin.version>3.14.1</compiler-plugin.version>
+    <surefire-plugin.version>3.5.4</surefire-plugin.version>
+    <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
+    <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
+    <quarkus.platform.version>3.31.4</quarkus.platform.version>
+    <!-- the ITB version under test; gitb-types-model is published from 1.30.0 on -->
+    <gitb-types.version>1.30.0</gitb-types.version>
+    <!-- the Gazelle Simulation Service API, the versions ch-iua-simulator builds with -->
+    <simulation.version>0.3.0</simulation.version>
+    <framework.version>2.2.1</framework.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>${quarkus.platform.group-id}</groupId>
+        <artifactId>${quarkus.platform.artifact-id}</artifactId>
+        <version>${quarkus.platform.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-rest</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-rest-jackson</artifactId>
+    </dependency>
+
+    <!-- the GITB REST JSON types and the MessagingService interface (design D1) -->
+    <dependency>
+      <groupId>eu.europa.ec.itb</groupId>
+      <artifactId>gitb-types-model</artifactId>
+      <version>${gitb-types.version}</version>
+    </dependency>
+
+    <!-- the Gazelle request and report DTOs (design D2); the two below are 'provided' there -->
+    <dependency>
+      <groupId>net.ihe.gazelle</groupId>
+      <artifactId>simulation-jaxrs-api</artifactId>
+      <version>${simulation.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.ihe.gazelle</groupId>
+      <artifactId>framework-model-marshaller</artifactId>
+      <version>${framework.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.ihe.gazelle</groupId>
+      <artifactId>error-handling</artifactId>
+      <version>${framework.version}</version>
+    </dependency>
+
+    <!-- quarkus-junit5 was renamed quarkus-junit in Quarkus 3.31 -->
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-junit</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.rest-assured</groupId>
+      <artifactId>rest-assured</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.awaitility</groupId>
+      <artifactId>awaitility</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- rest/gitb_ms.json and rest/gitb_client.json, for the contract test -->
+    <dependency>
+      <groupId>eu.europa.ec.itb</groupId>
+      <artifactId>gitb-types-specs</artifactId>
+      <version>${gitb-types.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <repositories>
+    <repository>
+      <id>central</id>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </repository>
+    <repository>
+      <id>gazelle-public</id>
+      <url>https://nexus.ihe-catalyst.net/repository/maven-public/</url>
+    </repository>
+  </repositories>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>${quarkus.platform.group-id}</groupId>
+        <artifactId>quarkus-maven-plugin</artifactId>
+        <version>${quarkus.platform.version}</version>
+        <extensions>true</extensions>
+        <executions>
+          <execution>
+            <goals>
+              <goal>build</goal>
+              <goal>generate-code</goal>
+              <goal>generate-code-tests</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>${compiler-plugin.version}</version>
+        <configuration>
+          <parameters>true</parameters>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>${surefire-plugin.version}</version>
+        <configuration>
+          <trimStackTrace>false</trimStackTrace>
+          <systemPropertyVariables>
+            <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+            <maven.home>${maven.home}</maven.home>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
