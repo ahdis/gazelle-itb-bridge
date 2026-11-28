@@ -1,0 +1,57 @@
+schema: spec-driven
+
+# Constraints an agent cannot infer from the code. Background lives in the plan, not here.
+context: |
+  gazelle-itb-bridge: a Quarkus application that offers Gazelle Simulation Service API simulators to the EU
+  Interoperability Test Bed (ITB) as GITB test services. ITB test cases (GITB TDL) set up, resume and wait for a
+  Gazelle simulation through it, and can delegate an `interact` step to it so that a script completes on behalf of a
+  person what ITB's REST API cannot. An ahdis learning project, not agreed with the ITB team or Kereval.
+  Capabilities:
+    simulation-messaging: a GITB REST messaging service (server side) that drives a Gazelle simulator (client side)
+      and turns its SimulationReport into a GITB TAR,
+    interaction-relay: a delegated `interact` step held until it is completed over the bridge's own HTTP API,
+    later validation-service: Gazelle validators as GITB validation services (not started).
+  Background, phase table and rationale: ../gazelle-itb-bridge-plan.md (in the ahdis/gazelle workspace).
+  Normative sources (no IG catalogue): the GITB REST OpenAPI rest/gitb_ms.json and rest/gitb_client.json and the
+  TDL schema schema/gitb_tdl.xsd in eu.europa.ec.itb:gitb-types-specs 1.30.0 (the ITB version under test); the Gazelle
+  Simulation Service API (../core/simulation-service-api, net.ihe.gazelle:simulation as ../ch-iua-simulator uses it).
+  Reference behaviour: the Python adapter ../maestro-tutorial/itb/gazelle-sim-adapter.py and the section "Gazelle
+  simulators from ITB" of ../maestro-tutorial/itb/README.md, including what it took (typed simulation parameters,
+  every module input optional because ITB checks receive steps too, a report that arrives before the receive is
+  buffered, the callback URL shape <base>/simulation/v1/report?session=<id> that SimulationCallbackImpl parses,
+  timeoutSeconds always sent, 120 s by default).
+  Acceptance net instead of a catalogue check: ../maestro-tutorial/itb/run-gazelle-sim.sh, run-mcsd.sh,
+  run-iua-person.sh (and SKIP=1), the timeout run and the ITB UI walkthrough, against a running ITB 1.30.0
+  (../maestro-tutorial/itb/docker-compose.yml, setup-itb.sh), with the ITB domain parameter GazelleSimAdapter
+  pointing at the bridge. Baseline results are the Python adapter's, in the plan.
+  Runtime: the bridge on 127.0.0.1:8161 (reserved; the Python adapter stays on 8160 until phase 3). ITB in Docker
+  reaches it at host.docker.internal:8161; simulators reach its callback at 127.0.0.1:8161. Simulators for the net:
+  Hello Gazelle 8081, ch-iua (B) 8102 with the ch-oidc realm 8091, mCSD 8648 with Directory stubs 8649 and 8659.
+  Stack: JDK 25, Quarkus 3.31.4 (as ../ch-iua-simulator), one Maven module per capability once there are two.
+
+rules:
+  proposal:
+    - Where the plan leaves a question open, choose the simplest option and record it as an assumption; do not wait for an answer.
+    - State what is out of scope.
+    - Name which scripts of the acceptance net the change must turn green, with the baseline result.
+  specs:
+    - Requirements describe the bridge's observable behaviour on both APIs (operations, status codes, TAR fields, simulation parameters), not the Python code.
+    - Where a requirement follows a GITB or Gazelle API detail, cite the file and schema element or Java class it comes from.
+  design:
+    - Mark each claim as verified (read in code or docs, or run) or as an estimate or inference.
+    - Behaviour of ITB or of a simulator is verified live against the running pinned version, not taken from documentation alone; where the Python adapter already established it, say so and where.
+    - Name every deliberate difference from the Python adapter's behaviour.
+  tasks:
+    - Every change ends with tasks that run its scripts of the acceptance net against the bridge and record the results next to the baseline.
+    - Unit or integration tests for both API sides (a stub ITB callback, a stub simulator), so that most behaviour is checked without ITB running.
+
+operations:
+  apply:
+    guidance:
+      - Build with system mvn (not ./mvnw), with -Dquarkus.container-image.build=false and -Dmaven.javadoc.skip=true.
+      - Use JDK 25 at /opt/homebrew/Cellar/openjdk/25/libexec/openjdk.jdk/Contents/Home.
+      - Artifacts resolve from Maven Central and the public Gazelle Nexus https://nexus.ihe-catalyst.net/repository/maven-public/ (no credentials).
+      - Do not stop or restart services you did not start (ITB, the simulators, the Python adapter on 8160); leave the bridge stopped when you finish, unless the brief says otherwise.
+      - Changing ITB's domain parameter GazelleSimAdapter for a test run is allowed; set it back to http://host.docker.internal:8160 afterwards and say so.
+      - Do not claim a task is done until it was built or run; report failures with their output.
+      - Never commit keys, tokens or passwords; generated secrets go to a /tmp work directory, mode 600.

@@ -1,0 +1,26 @@
+# Maven
+target/
+
+# keys and tokens: never in this repository
+*.pem
+*.der
+*.jwt
+*.p12
+*.jks
+
+# Python
+__pycache__/
+.venv/
+
+# OS / editor
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Quarkus
+.quarkus/
