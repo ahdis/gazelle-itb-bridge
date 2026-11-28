@@ -24,3 +24,7 @@ project context and rules, `openspec/specs/` the current capabilities, `openspec
 
 `openspec validate --strict` checks a change. The commands are in `.claude/commands/opsx/` and are picked up by
 Claude Code started in this directory.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
