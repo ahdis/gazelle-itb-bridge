@@ -32,7 +32,7 @@ push; run `itb/check-public.sh` before every commit once it exists (2.1).
 
 ## 3. ITB setup from this repository
 
-- [ ] 3.1 Add `itb/env.sh` and `itb/deploy-suite.sh` (requirement *Deploying the suite to an existing ITB*):
+- [x] 3.1 Add `itb/env.sh` and `itb/deploy-suite.sh` (requirement *Deploying the suite to an existing ITB*):
   the specification check, the zip into `itb/out/`, the deploy, the four parameters by `PUT` and, when that is
   refused for an existing one, `POST`. Verify: against the running ITB with `GAZELLE_SIM_ADAPTER_URL` set to the
   current value `http://host.docker.internal:8160`, it succeeds twice in a row; the parameter table read by
@@ -100,31 +100,31 @@ push; run `itb/check-public.sh` before every commit once it exists (2.1).
 The password for 6.4 comes from the driver at apply time, in an environment variable of the shell that runs it. It
 is not written to any file, task note or acceptance record.
 
-- [ ] 6.1 Record the state before: the parameter table (`SELECT`), the listening ports, the line counts of the
+- [x] 6.1 Record the state before: the parameter table (`SELECT`), the listening ports, the line counts of the
   Python adapter's log, the commits of this repository, `maestro-tutorial` and `ch-iua-simulator`. Build the
   bridge and start it on 8161 with the report bodies at DEBUG; note its PID. Verify: `mvn install` green with the
   test count, `GET http://127.0.0.1:8161/getModuleDefinition` `200`.
-- [ ] 6.2 `itb/deploy-suite.sh` with its defaults (the parameter becomes `:8161`), then `itb/run-net.sh bridge`.
+- [x] 6.2 `itb/deploy-suite.sh` with its defaults (the parameter becomes `:8161`), then `itb/run-net.sh bridge`.
   Verify: every script exits `0`; results equal the baseline (table in proposal.md): `run-gazelle-sim` SUCCESS /
   FAILURE / SUCCESS with 21 PASSED, `run-mcsd` 7 × SUCCESS and the FAILURE, `run-iua-person` SUCCESS delegated and
   with `SKIP=1`, `run-timeout` FAILURE after about 5 s with nothing resumed and nothing pending; the Python
   adapter's log did not grow.
-- [ ] 6.3 If a result differs from the baseline: find the cause, fix it in this repository, name it in
+- [x] 6.3 If a result differs from the baseline: find the cause, fix it in this repository, name it in
   `acceptance.md`, and rerun the script. Verify: 6.2 holds. If nothing differed, say so.
-- [ ] 6.4 The walkthrough as the vendor user, through the bridge: `node itb/ui/mcsd.mjs`, then
+- [x] 6.4 The walkthrough as the vendor user, through the bridge: `node itb/ui/mcsd.mjs`, then
   `node itb/ui/iua-person.mjs`. Verify: both exit `0`, mCSD Directory SUCCESS, *ch-iua HCP Token Request, run by
   a person* SUCCESS with 21 graded PASSED; the bridge's log shows the messaging steps and no pending interaction;
   `git status` is clean.
-- [ ] 6.5 Not diverged: `itb/run-net.sh python` (it sets the parameter to `:8160` and the scripts to
+- [x] 6.5 Not diverged: `itb/run-net.sh python` (it sets the parameter to `:8160` and the scripts to
   `http://127.0.0.1:8160`), then `diff itb/out/net-bridge.txt itb/out/net-python.txt`. Verify: every script exits
   `0`, the bridge's log did not grow during it, and the diff is empty. A non-empty diff is recorded line by line
   as diverged and handled as in 6.3.
-- [ ] 6.6 Leave the switch in place: `itb/use-adapter.sh bridge`, one `TEST_CASES=helloGazelle
+- [x] 6.6 Leave the switch in place: `itb/use-adapter.sh bridge`, one `TEST_CASES=helloGazelle
   itb/run-gazelle-sim.sh` through the bridge as the last run, then stop the bridge by its PID. Verify: the
   parameter reads `http://host.docker.internal:8161` (`SELECT`), 8161 is free, 8160, ITB and every simulator
   listen as in 6.1.
-- [ ] 6.7 Do task 3.4 now if it is still open (the throwaway instance), with its own bridge start and stop.
-- [ ] 6.8 Add the section *add-test-suite-and-switch (phase 3)* to `acceptance.md`: what ran (commits, ports, who
+- [x] 6.7 Do task 3.4 now if it is still open (the throwaway instance), with its own bridge start and stop.
+- [x] 6.8 Add the section *add-test-suite-and-switch (phase 3)* to `acceptance.md`: what ran (commits, ports, who
   was started and stopped), the results through the bridge next to the baseline with ITB session ids, the
   walkthrough, the results through the Python adapter, the diff and the filter, the fresh instance, the
   parameter's value at each change and at the end, what the design marked as estimate and the runs settled, the
@@ -133,14 +133,14 @@ is not written to any file, task note or acceptance record.
 
 ## 7. The repository says where it stands
 
-- [ ] 7.1 Update `README.md`: status (phase 3, the bridge is ITB's default, the Python adapter the reference), a
+- [x] 7.1 Update `README.md`: status (phase 3, the bridge is ITB's default, the Python adapter the reference), a
   section pointing to `itb/README.md`, the sentences that send the reader to `maestro-tutorial/itb` for the
   parameter and for `run-iua-person.sh`. Verify: no sentence says the Python adapter is the default;
   `check-public.sh` is green.
-- [ ] 7.2 Update `openspec/config.yaml`: the context (the net and the ITB setup are in `itb/`, the Python adapter
+- [x] 7.2 Update `openspec/config.yaml`: the context (the net and the ITB setup are in `itb/`, the Python adapter
   is the reference on 8160) and the apply guidance (the parameter is left at `http://host.docker.internal:8161`;
   use `itb/use-adapter.sh`). Verify: `openspec validate --strict` is green and the file parses.
-- [ ] 7.3 Final checks and commit: `mvn install` green, `openspec validate add-test-suite-and-switch --strict`,
+- [x] 7.3 Final checks and commit: `mvn install` green, `openspec validate add-test-suite-and-switch --strict`,
   `itb/check-public.sh` on the tree and on the commits not pushed, `git status` clean. Report to the driver: the
   commits, the parameter's value, that the bridge is stopped and what that means for ITB until one is started,
   whether the stub was published, and the two lists of design.md (*What maestro-tutorial needs afterwards*,

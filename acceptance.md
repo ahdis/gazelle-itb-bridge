@@ -182,7 +182,7 @@ from ITB's session log and did not call the bridge.
 
 ### The timeout run
 
-There is no script for it yet (phase 3). The start call, word for word, with `$JWKS` standing for the content of
+Since phase 3 this run is `itb/run-timeout.sh`, which also checks its four conditions. In phase 2 it was this start call, word for word, with `$JWKS` standing for the content of
 `/tmp/ch-iua-as-sim/ch-iua-reference-client-jwks.json` as a JSON string (the public JWK Set of the reference
 client, as `run-iua-person.sh` builds it):
 
@@ -245,3 +245,194 @@ of the executions. New: `InMemorySessionStoreTest` (the store's pending interact
 Quarkus), `InteractionRelayTest` (every scenario of the spec against the stub ITB), one more test in `ContractTest`
 (the completion's `notifyForMessage` against `rest/gitb_client.json`) and two in `EndToEndTest` (the delegated
 sequence of `iuaHcpTokenPerson` and its timeout variant).
+
+## add-test-suite-and-switch (phase 3), 2026-11-28
+
+The net now runs from this repository (`itb/`, see [itb/README.md](itb/README.md)), and the bridge is the adapter
+ITB uses. Times are local (UTC+1).
+
+### What ran
+
+| | |
+|---|---|
+| ITB | the running 1.30.0 on 9000 and 8080 (compose project `itb`), not restarted; and a throwaway 1.30.0 from `itb/docker-compose.yml` on 9100 and 8180 (project `gazelle-itb-bridge-throwaway`), created and removed by this change |
+| Scripts and test suite | this repository at `87f833d` (`itb/`, the suite in `itb/testsuite/gazelle-sim/`); on the throwaway instance the working tree that became that commit |
+| Bridge | this repository's Java code at `87f833d` (unchanged since `5674854`), `127.0.0.1:8161`, report bodies at DEBUG. Started twice by this change: PID 43110 for the throwaway instance (from about 16:21 for about a quarter of an hour, before the commit), PID 59040 for the acceptance runs (16:39:45 to 16:43:42). Both stopped by their PID; 8161 is free |
+| Simulators | Hello Gazelle on 8081; ch-iua (B) on 8102 (`ch-iua-simulator` at `22a1021`) with the ch-oidc realm on 8091; Gazelle mCSD on 8648 with the Directory stubs on 8649 and 8659. All running before and after, none restarted |
+| Python adapter | `maestro-tutorial` at `627bbad`, on 8160, running throughout, not restarted |
+
+### The deploy from here, with the parameter unchanged (task 3.1, run by the driver)
+
+Reported by the driver; not run in the session that wrote this section, in which the permission classifier refused
+the call. `GAZELLE_SIM_ADAPTER_URL=http://host.docker.internal:8160 itb/deploy-suite.sh` against the running ITB,
+twice in a row: both exit `0`; for each of the four parameters `PUT /api/rest/configure/domain` answered `400` with
+`error_code` 523 and `POST` then `200`; the deploy answered `200` with the five test cases. The parameter values
+afterwards were the ones before (`GazelleSimAdapter` `http://host.docker.internal:8160`, `HelloGazelleSimulator`
+`http://127.0.0.1:8081`, `IuaAsSimulator` `http://127.0.0.1:8102`, `McsdSimulator`
+`http://127.0.0.1:8648/mcsd-simulator`). `helloGazelle`, started with `maestro-tutorial`'s script through the
+Python adapter, gave SUCCESS (ITB session `289ae8c9-1594-4211-8ada-4090a28d6a63`): the suite deployed from here
+works through the Python adapter.
+
+Run in this session: `ITB_SPECIFICATION=nope itb/deploy-suite.sh` against the running ITB answered
+`400` `error_code` 519 at the specification check and exited `1`; the parameter table and the lists of test suites
+and test cases, read by `SELECT` before and after, were the same.
+
+### The parameter `GazelleSimAdapter` of the running ITB
+
+Read from `gitb.domainparameters` in `itb-mysql` (a `SELECT`) after each change.
+
+| Time | By | Value |
+|---|---|---|
+| before | | `http://host.docker.internal:8160` |
+| 16:39:49 | `itb/deploy-suite.sh` with its defaults (`PUT` `400`/523, `POST` `200`) | `http://host.docker.internal:8161` |
+| 16:39:54 | `itb/run-net.sh bridge` (`use-adapter.sh`, `200`) | `http://host.docker.internal:8161` |
+| 16:42:10 | `itb/run-net.sh python` (`use-adapter.sh`, `200`) | `http://host.docker.internal:8160` |
+| 16:43:34 | `itb/use-adapter.sh bridge` (`200`) | `http://host.docker.internal:8161` |
+| **at the end** | | **`http://host.docker.internal:8161`** |
+
+The bridge is stopped, so a `gazelleSim` test case started in ITB fails at its first step until a bridge runs on
+8161. `itb/use-adapter.sh python` goes back to the Python adapter.
+
+### Results through the bridge (`itb/run-net.sh bridge`, 16:39:54 to 16:41:10)
+
+Every script exited `0`. No result differed from the baseline, so nothing was fixed and each run ran once. During
+it the Python adapter's log did not grow (292 lines before and after).
+
+| Script | Baseline | Bridge | ITB session |
+|---|---|---|---|
+| `itb/run-gazelle-sim.sh`: `helloGazelle` | SUCCESS | SUCCESS, five steps, `INFO LOG to console. - PASSED - Successfully logged message to console.` (report 841 bytes) | `de07a79c-c2bc-41e5-b716-c79386e36e83` |
+| `helloGazelleUnknownSequence` | FAILURE at setup | FAILURE at step 1, `ERROR setup: HTTP 500 …` | `2b9434ff-ab76-4ef5-baf0-54ecc1c10fc7` |
+| `iuaHcpTokenSelfTest` | SUCCESS, 21 PASSED | SUCCESS, four steps, `coverage 54: graded 21, SKIPPED 0, MANUAL 5, owned by other sequences 28` (report 28 268 bytes) | `d6ec77fd-5c07-4d04-99d4-f4be7f9055e5` |
+| `itb/run-mcsd.sh`: seven sequences | 7 × SUCCESS | 7 × SUCCESS, below | below |
+| the run against the stub without `traceparent` | FAILURE | FAILURE at the report step, three `ERROR ITI-130 - FAILED - Invalid traceparent: Trace parent must not be null or empty` (report 14 627 bytes, FAILED) | `1bbe986a-7f02-4226-b34b-1ae6dddcd34f` |
+| `itb/run-iua-person.sh` (delegated) | SUCCESS, 21 PASSED | SUCCESS, seven steps, graded 21; the acknowledgement completed at `POST /interactions/6db85dc8-95ba-455d-b975-4d04361cc239`; `iua-client.py all` exit 0 (report 28 067 bytes) | `927d4043-d528-4ada-a24c-9746e5e8e74c` |
+| `SKIP=1 itb/run-iua-person.sh` | SUCCESS | SUCCESS, six steps, no acknowledgement step, graded 21 (report 28 067 bytes) | `a38854c5-f246-4040-99e2-f86597ff0b03` |
+| `itb/run-timeout.sh` | FAILURE after about 5 s, (B) not resumed, nothing pending | FAILURE at *Stop if nobody acknowledged in time*; ended about 6 s after the start call, by the script's whole-second clock; the interaction was pending while it ran; no resume step; `GET /interactions?itbSession=…` `[]` afterwards; ITB's log: *The acknowledgement timed out after 5000 ms; (B) is not resumed.* | `2c61bc15-e0e4-4941-9eba-c58cf10fce87` |
+
+`run-mcsd.sh`, test case `mcsdDirectory`, one run per sequence `EPR mCSD ITI-130 Directory - …`:
+
+| Sequence | Bridge | ITB session | Report |
+|---|---|---|---|
+| Add Update and Delete a PractitionerRole | SUCCESS | `04d71eb4-789d-49e6-9015-6207da0a6155` | 14 695 bytes, PASSED |
+| Add Update and Delete a Practitioner | SUCCESS | `7a3087f9-61fb-4845-b7ef-5bbc4b7c81d0` | 22 032 bytes, PASSED |
+| Add Update and Delete an Organization | SUCCESS | `86ef95aa-3b01-426f-a1ab-aea813104d9a` | 20 773 bytes, PASSED |
+| Transaction Bundle | SUCCESS | `e406e948-e77c-4c2d-9043-e578985cc41d` | 24 164 bytes, PASSED |
+| Create PractitionerRole - Error Case | SUCCESS | `0326bd07-fc8a-4f99-aa25-961995996370` | 4 422 bytes, PASSED |
+| Update PractitionerRole - Error Case | SUCCESS | `9e91d921-fd7d-49d7-99fd-29ff685bf9a7` | 4 482 bytes, PASSED |
+| Transaction - Error Case | SUCCESS | `ae23d9b3-4e9c-496e-a0df-8d60e02e071f` | 16 196 bytes, PASSED |
+
+The bridge received 15 reports while it ran for these runs (12 of the net, 2 of the walkthrough below, 1 of the
+last `helloGazelle`); all bound to `SimulationReportDTO`, and it logged no warning and no error.
+
+### The UI walkthrough, as the vendor user, through the bridge (16:41:20 to 16:42:02)
+
+`vendor@example.org`, the password given in the environment of each command and written nowhere. Both scripts
+exited `0`; `git status` showed no new file afterwards (screenshots, the instructions and the client's log are in
+`itb/out/ui/`).
+
+| Script | Baseline | Result | ITB session | In the bridge's log |
+|---|---|---|---|---|
+| `node itb/ui/mcsd.mjs` | SUCCESS | SUCCESS, `ITI-130 - PASSED` in the report step | `d3670184-1e19-49e5-aa4f-7de37f3756a7` | `initiate`, setup, `receive`, the report (14 696 bytes, PASSED), `notifyForMessage`, `finalize` |
+| `node itb/ui/iua-person.mjs` | SUCCESS | SUCCESS, `ch-iua HCP Token Request - PASSED - coverage 54: graded 21, SKIPPED 0, MANUAL 5, owned by other sequences 28`; `iua-client.py all` exit 0 | `c9f1e0a0-770f-4cc5-ad56-218d7259b768` | `initiate`, setup, resume, `receive`, the report (28 132 bytes, PASSED), `notifyForMessage`, `finalize`: the messaging steps only, no `receive (interaction)`; `GET /interactions` `[]` |
+
+While the scripts were written, the same two ran through the Python adapter as well (the parameter was still at
+`:8160`): SUCCESS (`e09f6d3f-7bea-42d7-8596-607c82fc5d55`) and SUCCESS with 21 graded
+(`d0ace598-80d5-4473-b6c4-2652dd155c59`). Two more mCSD sessions were started in the user interface by probes
+then.
+
+### Results through the Python adapter, and the comparison (`itb/run-net.sh python`, 16:42:10 to 16:43:26)
+
+Every script exited `0`, with the same results: `helloGazelle` SUCCESS (`5e73f3ac-f252-45db-910f-c0eb1a65b55b`),
+`helloGazelleUnknownSequence` FAILURE (`96c25e28-afbe-4dde-a790-e629998fe3dd`), `iuaHcpTokenSelfTest` SUCCESS
+(`13828730-85d4-49d0-8cfb-3e8404a3932b`), seven mCSD sequences SUCCESS and the run without `traceparent` FAILURE
+(`06875a88-d532-473d-858e-1662a37f8d09`), `iuaHcpTokenPerson` delegated SUCCESS
+(`a17eabe8-2af2-458f-a2b8-a2bbd1103601`) and skipped SUCCESS (`819c9c16-b0c2-4f59-a75d-3d38cc308a5e`), the timeout
+run FAILURE (`ca35781e-2d75-48c8-a001-30215227c3be`). During it the bridge's log did not grow (120 lines before and
+after); the Python adapter's grew from 292 to 380.
+
+```
+$ diff itb/out/net-bridge.txt itb/out/net-python.txt
+$ echo $?
+0
+```
+
+**Not diverged**: the two summaries, 98 lines each, are identical. The filter that makes a summary from a log is
+at the end of `itb/run-net.sh`: it keeps the section titles, the result lines, the step lines and the report item
+lines, drops everything else (the scripts' own lines and ITB's session-log lines), removes the session id of a
+result line, and replaces every UUID together with a counter that follows it. The counter was added after two
+runs through the *same* adapter (the Python one, on the throwaway instance) differed in one line,
+`ERROR setup: HTTP 500 {"details":"Error id <uuid>-12","stack":""}` against `…-13`: Hello Gazelle numbers its
+errors. Nothing else differed between any two of the five summaries made (bridge and Python twice on the
+throwaway instance, bridge and Python on the running one).
+
+The last run, after `itb/use-adapter.sh bridge` at 16:43:34: `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh`
+SUCCESS through the bridge (`390232ee-b287-4755-9af7-c30730e44275`; the Python adapter's log stayed at 380 lines).
+Then the bridge was stopped.
+
+### A fresh instance (task 3.4)
+
+`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-throwaway ITB_UI_PORT=9100 ITB_SRV_PORT=8180`, `docker compose -f
+itb/docker-compose.yml up -d`, `itb/setup-itb.sh`: every call `200`, the suite deployed with its five test cases,
+`GazelleSimAdapter` `http://host.docker.internal:8161`. With the bridge started and `ITB_URL=http://localhost:9100`:
+
+| Run | Result | ITB session (throwaway instance) |
+|---|---|---|
+| `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh` | SUCCESS | `1a5bf8a8-c4b4-44b8-8da1-b1f0cfdc1314` |
+| `SEQUENCES="Transaction Bundle" NEGATIVE=0 itb/run-mcsd.sh` | SUCCESS | `57f9ab68-14c8-4574-86df-0a3a7c04aae6` |
+
+The run scripts were developed against this instance as well: the whole net through the bridge and twice through
+the Python adapter (every script exit `0`), a second `deploy-suite.sh` (`PUT` `400`/523 then `POST` `200`, tables
+unchanged), `use-adapter.sh python`, `bridge` and a URL (each `200` and read back), and the checks that must fail:
+an expectation overridden to SUCCESS (exit `1`), `ACK_TIMEOUT_MS=600000` (the script stopped the session at its
+15 s limit and exited `1`; `GET /interactions` `[]` afterwards), no adapter on 8161 (exit `2` before any call to
+ITB), `CH_IUA_SIMULATOR` pointing nowhere (exit `2`), and `SKIP_IUA=1 itb/run-net.sh x` (exit `0`, four runs listed
+as skipped). The instance was set up twice: the first `setup-itb.sh` stopped at its own check of the database
+write (below), the instance was removed with `down -v` and created again.
+
+Removed with `docker compose down -v` for that project only. `docker ps` afterwards: the four `itb-*` containers
+and the six of the other projects with the creation times they had before, none of the throwaway project, no
+volume of it.
+
+### What the runs settled
+
+Items [design.md](openspec/changes/add-test-suite-and-switch/design.md) marked as an estimate or an inference:
+
+- **Ports published on loopback (D2).** ITB works with `127.0.0.1:9100` and `127.0.0.1:8180`; the bridge's
+  notifications reached `http://localhost:8180/itbsrv`.
+- **The project name (D2).** With its own project name the instance ran next to the project `itb` and the third
+  ITB on the machine, and neither was touched.
+- **The database write with `docker compose exec` (D2).** Works. The first version of `setup-itb.sh` checked it
+  with `SELECT ROW_COUNT()`, which did not give `1` although the flag was set; it now reads the flag back.
+  Enabling the flag before the deploy, where the script it comes from does it after, works too.
+- **The summary filter (D6).** One value had to be added, the error counter above.
+- **The expected diff (D6).** Empty, by `diff`, not by reading.
+- **Finding a test case by name in the user interface (D7).** Works, but not as sketched: the side menu shows
+  icons without text, so *My conformance statements* is found by where its entry leads; the statement is opened
+  by its name; the test case is the `.testCaseName` with exactly that text, and its run button is on the same
+  line. `ITB_UI_TEST_URL` was not needed.
+- **How the page shows the result (D7).** The icon next to the test case's name carries `test-case-success` or
+  `test-case-error`. A session has ended when *Download report* is enabled; *Start* stays disabled until *Reset*,
+  so it cannot be the signal.
+- **Step descriptions.** ITB's report prefixes them with `Step <n>: `; the check of the step expected to fail
+  compares the end of the description.
+
+Not settled: the Hello Gazelle clone, build and start commands in `itb/README.md` were not run (the simulator was
+running), nor the administrator's first login and *Create user* (the vendor account existed). The walkthrough was
+not repeated against a fresh instance. `deploy-suite.sh` was not run with keys other than the default ones.
+
+A side effect on the machine: `npx playwright install chromium` for Playwright 1.62.1 removed an older Chromium
+(build 1255) from Playwright's cache as unused.
+
+### Tests without ITB
+
+`mvn -B install`: 219 test executions in 17 classes, all green (213 in 16 after phase 2). New: `TestSuiteTest`,
+six tests on the files in `itb/testsuite/gazelle-sim/` (valid against `schema/gitb_tdl.xsd`; the suite lists
+exactly the test cases that have a file; every handler is `$DOMAIN{GazelleSimAdapter}` over REST; no adapter or
+simulator address in a file; the control inputs and the outputs read are in the module definition; the three
+variables of `iuaHcpTokenPerson` and what the acknowledgement takes from them). With a handler in
+`mcsdDirectory.xml` changed to an address by hand, two of them failed; it was changed back.
+
+`itb/check-public.sh` exits `0` on the tree and on the commits not pushed. With a scratch file holding a home
+path, a PEM key block, a Markdown link out of the repository, and the private repository's name in a script under
+`itb/`, it exited `1` each time and named file and line; the same name in a Markdown file passed.
+

@@ -5,16 +5,21 @@ and waits for a Gazelle Simulation Service API simulator through the bridge, and
 it, so that a script can complete over HTTP what ITB's REST API cannot. Later, possibly, Gazelle validators as ITB
 validation services.
 
-Quarkus 3.31.4, JDK 25. Status: phase 2. The messaging half (phase 1, change `add-simulation-messaging`,
-archived): setup, resume, the wait for the report, and the SimulationReport as a GITB TAR, specified in
+Quarkus 3.31.4, JDK 25. Status: phase 3, **the bridge is the adapter ITB uses by default**. The messaging half
+(phase 1, change `add-simulation-messaging`, archived): setup, resume, the wait for the report, and the
+SimulationReport as a GITB TAR, specified in
 [openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), with the reasons in
 that change's [design.md](openspec/changes/archive/2026-11-28-add-simulation-messaging/design.md) (decisions
-D1–D10, which the code comments cite). The interaction relay (phase 2, change `add-interaction-relay`, archived): a delegated
-`interact` step is held, listed and completed over [`/interactions`](#the-interaction-relay), specified in
+D1–D10, which the code comments cite). The interaction relay (phase 2, change `add-interaction-relay`, archived): a
+delegated `interact` step is held, listed and completed over [`/interactions`](#the-interaction-relay), specified in
 [openspec/specs/interaction-relay/spec.md](openspec/specs/interaction-relay/spec.md) with its
-[design.md](openspec/changes/archive/2026-11-28-add-interaction-relay/design.md). How both did against ITB is in
-[acceptance.md](acceptance.md). The Python adapter `maestro-tutorial/itb/gazelle-sim-adapter.py` is the reference
-behaviour and still ITB's default. Plan and phases: `../gazelle-itb-bridge-plan.md` in the ahdis/gazelle workspace.
+[design.md](openspec/changes/archive/2026-11-28-add-interaction-relay/design.md). The acceptance net (phase 3,
+change `add-test-suite-and-switch`): the test suite, the ITB setup and the scripts that run it are in
+[`itb/`](#testing-against-itb). How each phase did against ITB is in [acceptance.md](acceptance.md).
+
+The bridge is a port of the Python adapter `gazelle-sim-adapter.py` in the private repository `maestro-tutorial`.
+That adapter stays there, on port 8160, as a readable reference and to compare with; it is no longer what ITB
+uses. Plan and phases: `gazelle-itb-bridge-plan.md` in the ahdis/gazelle workspace.
 
 An ahdis learning project, not agreed with the ITB team or Kereval.
 
@@ -33,6 +38,23 @@ curl -s http://127.0.0.1:8161/getModuleDefinition
 The tests need neither ITB nor a simulator: they play ITB against the bridge, with a stub simulator and a stub of
 ITB's callback, and check the bridge's JSON against ITB's OpenAPI documents (`gitb-types-specs`).
 
+## Testing against ITB
+
+[itb/README.md](itb/README.md) has all of it: an ITB 1.30.0 from `itb/docker-compose.yml`, `itb/setup-itb.sh` for a
+fresh instance or `itb/deploy-suite.sh` for one that exists, the test suite `gazelleSim`
+(`itb/testsuite/gazelle-sim/`), and the runs, each of which knows its expected results and exits non-zero when one
+differs. With the bridge and the public Hello Gazelle simulator started:
+
+```bash
+docker compose -f itb/docker-compose.yml up -d && itb/setup-itb.sh
+TEST_CASES=helloGazelle itb/run-gazelle-sim.sh       # ok  helloGazelle: SUCCESS, expected SUCCESS
+SKIP_IUA=1 itb/run-net.sh bridge                     # everything that needs no private simulator
+```
+
+Three test cases need the ch-iua simulator, which is not public; `SKIP_IUA=1` leaves them out. `itb/use-adapter.sh
+bridge | python | <url>` points ITB at an adapter, and `itb/run-net.sh` writes a summary per adapter to compare
+with `diff`. `itb/check-public.sh` is run before every commit.
+
 ## Who reaches what
 
 ```
@@ -42,7 +64,8 @@ ITB <--notifyForMessage (TAR)---------- bridge <--SimulationReport-------- simul
 
 - **ITB to the bridge**: the handler address of the test case's `send` and `receive` steps, the bare address of
   the bridge (the operations are served at the root path). From ITB in Docker: `http://host.docker.internal:8161`.
-  In `maestro-tutorial/itb` that is the domain parameter `GazelleSimAdapter`.
+  In the test suite that is the domain parameter `GazelleSimAdapter`, which `itb/deploy-suite.sh` and
+  `itb/use-adapter.sh` set.
 - **The bridge to ITB**: `POST {Gitb-Reply-To}/notifyForMessage`, the address ITB sent with `initiate`.
 - **The bridge to a simulator**: the input `simulator` of the `send` step, e.g. `http://127.0.0.1:8081`.
 - **A simulator to the bridge**: the callback `<bridge.public-url>/simulation/v1/report?session=<id>` the bridge
@@ -60,8 +83,8 @@ simulator reported it), `sequenceId` and `report` (the SimulationReport JSON). A
 ITB's REST API cannot complete an `interact` step. A test case can hand the step to the bridge instead
 (`handlerEnabled`, with the bridge as `handler` and an input `interaction` in its `handlerConfig`): ITB sends it as a
 `receive`, the bridge holds it as a pending interaction, and whoever stands in for the person lists and completes it.
-`maestro-tutorial/itb/run-iua-person.sh` does that for the test case `iuaHcpTokenPerson`; point it at the bridge with
-`GAZELLE_SIM_ADAPTER=http://127.0.0.1:8161`.
+[`itb/run-iua-person.sh`](itb/run-iua-person.sh) does that for the test case `iuaHcpTokenPerson`, at the bridge by
+default (`GAZELLE_SIM_ADAPTER` names another adapter).
 
 ```bash
 curl -s 'http://127.0.0.1:8161/interactions'                       # all pending interactions, [] when none

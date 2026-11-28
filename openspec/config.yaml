@@ -15,18 +15,25 @@ context: |
   Normative sources (no IG catalogue): the GITB REST OpenAPI rest/gitb_ms.json and rest/gitb_client.json and the
   TDL schema schema/gitb_tdl.xsd in eu.europa.ec.itb:gitb-types-specs 1.30.0 (the ITB version under test); the Gazelle
   Simulation Service API (../core/simulation-service-api, net.ihe.gazelle:simulation as ../ch-iua-simulator uses it).
-  Reference behaviour: the Python adapter ../maestro-tutorial/itb/gazelle-sim-adapter.py and the section "Gazelle
-  simulators from ITB" of ../maestro-tutorial/itb/README.md, including what it took (typed simulation parameters,
-  every module input optional because ITB checks receive steps too, a report that arrives before the receive is
-  buffered, the callback URL shape <base>/simulation/v1/report?session=<id> that SimulationCallbackImpl parses,
-  timeoutSeconds always sent, 120 s by default).
-  Acceptance net instead of a catalogue check: ../maestro-tutorial/itb/run-gazelle-sim.sh, run-mcsd.sh,
-  run-iua-person.sh (and SKIP=1), the timeout run and the ITB UI walkthrough, against a running ITB 1.30.0
-  (../maestro-tutorial/itb/docker-compose.yml, setup-itb.sh), with the ITB domain parameter GazelleSimAdapter
-  pointing at the bridge. Baseline results are the Python adapter's, in the plan.
-  Runtime: the bridge on 127.0.0.1:8161 (reserved; the Python adapter stays on 8160 until phase 3). ITB in Docker
-  reaches it at host.docker.internal:8161; simulators reach its callback at 127.0.0.1:8161. Simulators for the net:
-  Hello Gazelle 8081, ch-iua (B) 8102 with the ch-oidc realm 8091, mCSD 8648 with Directory stubs 8649 and 8659.
+  Reference behaviour: the Python adapter gazelle-sim-adapter.py in the private repository maestro-tutorial (its
+  itb/ directory, with the section "Gazelle simulators from ITB" of the README there), including what it took
+  (typed simulation parameters, every module input optional because ITB checks receive steps too, a report that
+  arrives before the receive is buffered, the callback URL shape <base>/simulation/v1/report?session=<id> that
+  SimulationCallbackImpl parses, timeoutSeconds always sent, 120 s by default). Since phase 3 it is the reference
+  only, on 8160; ITB uses the bridge.
+  Acceptance net instead of a catalogue check, in this repository since phase 3 (capability acceptance-net,
+  itb/README.md): the test suite itb/testsuite/gazelle-sim/, itb/run-gazelle-sim.sh, run-mcsd.sh,
+  run-iua-person.sh (and SKIP=1), run-timeout.sh, all of them with run-net.sh <label>, and the ITB UI walkthrough
+  itb/ui/, against a running ITB 1.30.0 (itb/docker-compose.yml and setup-itb.sh for a fresh one,
+  deploy-suite.sh for one that exists). Each script states its expected results and exits non-zero otherwise.
+  The ITB domain parameter GazelleSimAdapter selects the adapter (itb/use-adapter.sh bridge | python | <url>); two
+  adapters have not diverged when the summaries of run-net.sh are identical. Results per change: acceptance.md.
+  This repository is public: nothing in it may be a secret, a path on a machine or a dependency on a private
+  repository (itb/check-public.sh).
+  Runtime: the bridge on 127.0.0.1:8161, ITB's default adapter; the Python adapter on 8160. ITB in Docker
+  reaches the bridge at host.docker.internal:8161; simulators reach its callback at 127.0.0.1:8161. Simulators for
+  the net: Hello Gazelle 8081, ch-iua (B) 8102 with the ch-oidc realm 8091 (both private; SKIP_IUA=1), mCSD 8648
+  with Directory stubs 8649 and 8659.
   Stack: JDK 25, Quarkus 3.31.4 (as ../ch-iua-simulator), one Maven module per capability once there are two.
 
 rules:
@@ -52,6 +59,8 @@ operations:
       - Use JDK 25 at /opt/homebrew/Cellar/openjdk/25/libexec/openjdk.jdk/Contents/Home.
       - Artifacts resolve from Maven Central and the public Gazelle Nexus https://nexus.ihe-catalyst.net/repository/maven-public/ (no credentials).
       - Do not stop or restart services you did not start (ITB, the simulators, the Python adapter on 8160); leave the bridge stopped when you finish, unless the brief says otherwise.
-      - Changing ITB's domain parameter GazelleSimAdapter for a test run is allowed; set it back to http://host.docker.internal:8160 afterwards and say so.
+      - ITB's domain parameter GazelleSimAdapter is http://host.docker.internal:8161 (the bridge). Change it with itb/use-adapter.sh only (itb/run-net.sh does); leave it at the bridge when you finish and say so.
+      - Run itb/check-public.sh before every commit.
+      - Docker Compose on a running ITB (up, down, restart) is not yours to run; a throwaway instance gets its own COMPOSE_PROJECT_NAME and ports and is removed afterwards.
       - Do not claim a task is done until it was built or run; report failures with their output.
       - Never commit keys, tokens or passwords; generated secrets go to a /tmp work directory, mode 600.
