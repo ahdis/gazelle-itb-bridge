@@ -395,7 +395,7 @@ volume of it.
 
 ### What the runs settled
 
-Items [design.md](openspec/changes/add-test-suite-and-switch/design.md) marked as an estimate or an inference:
+Items [design.md](openspec/changes/archive/2026-11-28-add-test-suite-and-switch/design.md) marked as an estimate or an inference:
 
 - **Ports published on loopback (D2).** ITB works with `127.0.0.1:9100` and `127.0.0.1:8180`; the bridge's
   notifications reached `http://localhost:8180/itbsrv`.

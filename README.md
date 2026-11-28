@@ -14,8 +14,9 @@ D1–D10, which the code comments cite). The interaction relay (phase 2, change 
 delegated `interact` step is held, listed and completed over [`/interactions`](#the-interaction-relay), specified in
 [openspec/specs/interaction-relay/spec.md](openspec/specs/interaction-relay/spec.md) with its
 [design.md](openspec/changes/archive/2026-11-28-add-interaction-relay/design.md). The acceptance net (phase 3,
-change `add-test-suite-and-switch`): the test suite, the ITB setup and the scripts that run it are in
-[`itb/`](#testing-against-itb). How each phase did against ITB is in [acceptance.md](acceptance.md).
+change `add-test-suite-and-switch`, archived): the test suite, the ITB setup and the scripts that run it are in
+[`itb/`](#testing-against-itb), specified in [openspec/specs/acceptance-net/spec.md](openspec/specs/acceptance-net/spec.md)
+with its [design.md](openspec/changes/archive/2026-11-28-add-test-suite-and-switch/design.md). How each phase did against ITB is in [acceptance.md](acceptance.md).
 
 The bridge is a port of the Python adapter `gazelle-sim-adapter.py` in the private repository `maestro-tutorial`.
 That adapter stays there, on port 8160, as a readable reference and to compare with; it is no longer what ITB

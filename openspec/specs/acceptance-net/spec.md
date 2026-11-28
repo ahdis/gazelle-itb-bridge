@@ -1,0 +1,246 @@
+# acceptance-net Specification
+
+## Purpose
+
+Lets anyone with this repository test the bridge, or another adapter with the same two APIs, against a running
+ITB: the test suite `gazelleSim`, the scripts that run it and state the expected results, the ITB setup that
+deploys it, and the comparison that shows two adapters have not diverged.
+
+Sources cited below: `schema/gitb_tdl.xsd` is the TDL schema in `eu.europa.ec.itb:gitb-types-specs` 1.30.0. The
+ITB operations are those of ITB 1.30.0's REST API, as its own description at `GET /api/rest` lists them
+(`/testsuite/deploy`, `/configure/domain`, `/specification/{specification}`, `/tests/start`, `/tests/status`). The
+bridge's operations are those of the capabilities `simulation-messaging` and `interaction-relay`.
+
+## Requirements
+
+### Requirement: The test suite gazelleSim
+
+The repository SHALL hold the test suite `gazelleSim` with the test cases `helloGazelle`,
+`helloGazelleUnknownSequence`, `iuaHcpTokenSelfTest`, `iuaHcpTokenPerson` and `mcsdDirectory`. Every file SHALL be
+valid against `schema/gitb_tdl.xsd` (elements `testsuite` and `testcase`). Every messaging step and every delegated
+`interact` SHALL address its handler as `$DOMAIN{GazelleSimAdapter}` with `handlerApiType="REST"`, and a simulator
+as a `$DOMAIN{…}` parameter.
+
+#### Scenario: The suite is checked without ITB
+
+- **WHEN** the repository's tests run
+- **THEN** each of the six files validates against the schema, the suite lists exactly the five test cases that
+  have a file, and no file contains an adapter or simulator address
+
+#### Scenario: The inputs are the bridge's
+
+- **WHEN** a `send` step of the suite names the inputs `simulator`, `operation`, `sequenceId`, `simulationId` or
+  `timeoutSeconds`
+- **THEN** each of them is an input of the bridge's module definition (`GET /getModuleDefinition`), and the outputs
+  the test cases read (`outcome`, `simulationId`, `instruction`, `result`, `completed`) are outputs it declares
+
+### Requirement: The person's test case keeps its three ways to run
+
+`iuaHcpTokenPerson` SHALL keep the variables `skipInteractions` (boolean, false), `delegateInteractions` (boolean,
+false) and `acknowledgeTimeout` (number, 600000 ms), settable with the start call's `inputMapping`. The
+acknowledgement `interact` (`schema/gitb_tdl.xsd`, complex type `UserInteraction`) SHALL take `skipped`,
+`handlerEnabled` and `timeout` from them, and the test case SHALL exit with failure, without a resume, when a
+delegated acknowledgement did not answer `completed` = `true`.
+
+#### Scenario: Started in the user interface
+
+- **WHEN** a person starts the test case in ITB's user interface and sets no variable
+- **THEN** ITB shows the onboarding dialog and the instructions dialog, and the adapter receives the messaging
+  steps only
+
+#### Scenario: Delegated and nobody acknowledges
+
+- **WHEN** the test case is started with `delegateInteractions` = `true` and `acknowledgeTimeout` = `5000`, and
+  nobody completes the pending interaction
+- **THEN** the session ends with FAILURE after about five seconds, its report has no resume step, and the session
+  log has a line saying the acknowledgement timed out
+
+### Requirement: A script states and checks its expected results
+
+Each run script SHALL start its test cases over ITB's REST API (`POST /api/rest/tests/start`), print for each
+session the result with its steps and report items, and compare the result with the expected one. It SHALL exit
+`0` only if every result is the expected one, and non-zero otherwise, naming the test case that differed.
+
+#### Scenario: The expected failure is a pass
+
+- **WHEN** `run-gazelle-sim.sh` runs and `helloGazelleUnknownSequence` ends with FAILURE at its setup step, the two
+  other test cases with SUCCESS
+- **THEN** the script exits `0`
+
+#### Scenario: An unexpected result
+
+- **WHEN** `run-mcsd.sh` runs and one of the seven Directory sequences ends with FAILURE
+- **THEN** the script marks that line, runs the remaining sequences, and exits non-zero
+
+#### Scenario: The timeout run
+
+- **WHEN** `run-timeout.sh` runs and the session ends with FAILURE within fifteen seconds, without a resume step,
+  and `GET /interactions?itbSession=<session>` at the adapter answers `[]` afterwards
+- **THEN** the script exits `0`; if the session succeeded, took longer, resumed, or left an interaction pending, it
+  exits non-zero and says which
+
+### Requirement: The scripts default to the bridge and accept another adapter
+
+The scripts SHALL address the adapter at `http://127.0.0.1:8161` unless `GAZELLE_SIM_ADAPTER` names another base
+URL, and ITB at `http://localhost:9000` unless `ITB_URL` does. Before starting a session a script SHALL check that
+the adapter answers `GET /getModuleDefinition` with `200`; if not, it SHALL start nothing, exit non-zero and print
+how to start the bridge. A script SHALL NOT start or stop an adapter, ITB or a simulator.
+
+#### Scenario: The bridge is not running
+
+- **WHEN** a run script is started and nothing listens on 8161
+- **THEN** it exits non-zero before any call to ITB, with the build and start commands of the bridge in its message
+
+#### Scenario: Against the Python adapter
+
+- **WHEN** `GAZELLE_SIM_ADAPTER=http://127.0.0.1:8160 itb/run-iua-person.sh` runs while ITB's parameter
+  `GazelleSimAdapter` points at that adapter
+- **THEN** the script reads and completes the pending interaction at `http://127.0.0.1:8160/interactions`
+
+### Requirement: Simulators that are not available can be left out explicitly
+
+A test case whose simulator is not public SHALL be run by default. `SKIP_IUA=1` SHALL leave out the test cases that
+need the ch-iua simulator, and the output SHALL name each one left out as skipped. Without it, a missing simulator
+or a missing checkout of its client SHALL be an error that names what is missing, not a silent omission.
+
+#### Scenario: A reader without the private simulator
+
+- **WHEN** `SKIP_IUA=1 itb/run-net.sh` runs
+- **THEN** `helloGazelle`, `helloGazelleUnknownSequence` and the mCSD runs are run, and `iuaHcpTokenSelfTest`,
+  both runs of `iuaHcpTokenPerson` and the timeout run are listed as skipped
+
+#### Scenario: The simulator is expected and missing
+
+- **WHEN** `itb/run-iua-person.sh` runs without `SKIP_IUA` and no checkout of the ch-iua simulator is found
+- **THEN** it exits non-zero before starting a session and names the variable `CH_IUA_SIMULATOR`
+
+### Requirement: Deploying the suite to an existing ITB
+
+`deploy-suite.sh` SHALL deploy the suite as it is in the working tree to the specification given by its API key
+(`POST /api/rest/testsuite/deploy`) and set the domain parameters `GazelleSimAdapter`, `HelloGazelleSimulator`,
+`IuaAsSimulator` and `McsdSimulator`, creating one that is missing and updating one that exists
+(`PUT` and `POST /api/rest/configure/domain`). It SHALL first check that the specification exists
+(`GET /api/rest/specification/{specification}`) and change nothing if it does not.
+
+#### Scenario: The default adapter address
+
+- **WHEN** `deploy-suite.sh` runs with no adapter address given
+- **THEN** `GazelleSimAdapter` is `http://host.docker.internal:8161` afterwards
+
+#### Scenario: A parameter that exists already
+
+- **WHEN** `deploy-suite.sh` runs a second time against the same instance
+- **THEN** it succeeds, the suite is deployed again under the same ids, and the four parameters have the values of
+  the second run
+
+#### Scenario: An unknown specification
+
+- **WHEN** the specification key is not known to the ITB
+- **THEN** the script exits non-zero and has deployed nothing and set no parameter
+
+### Requirement: Setting up a fresh ITB
+
+`docker-compose.yml` and `setup-itb.sh` SHALL bring a fresh ITB 1.30.0 to the state the run scripts expect: a
+domain, a community with the automation API enabled, a specification, the actor of the system under test, an
+organisation, a system and its conformance statement, with the API keys the run scripts use by default, and the
+suite and parameters as `deploy-suite.sh` sets them. The ports of the instance SHALL be configurable, and the ports
+SHALL be published on loopback only.
+
+#### Scenario: From nothing to a passing run
+
+- **WHEN** a reader starts ITB from the repository's compose file, runs `setup-itb.sh`, starts the bridge and the
+  Hello Gazelle simulator, and runs `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh`
+- **THEN** the test case ends with SUCCESS
+
+#### Scenario: Next to another ITB
+
+- **WHEN** the instance is started with other ports while another ITB holds 9000 and 8080
+- **THEN** both run, and the other instance's containers and data are untouched
+
+### Requirement: Choosing the adapter
+
+`use-adapter.sh` SHALL set the domain parameter `GazelleSimAdapter` to the address of the bridge (`bridge`,
+`http://host.docker.internal:8161`), of the Python adapter (`python`, `http://host.docker.internal:8160`) or to a
+given URL, and print the value it set. It SHALL change nothing else.
+
+#### Scenario: Switching to the Python adapter and back
+
+- **WHEN** `itb/use-adapter.sh python` runs, then `itb/use-adapter.sh bridge`
+- **THEN** the next session after the first call reaches the adapter on 8160, the next one after the second call
+  the bridge on 8161, without a restart of ITB
+
+### Requirement: Showing that two adapters have not diverged
+
+`run-net.sh <label>` SHALL run every script of the net and write a summary named after the label: per run the test
+case, its result, each step's description and result, and each report item's level and description, with session
+ids, other generated identifiers, times and sizes removed. Two adapters have not diverged when their summaries are
+identical. Any differing line SHALL count as diverged, unless the repository's documentation names it as a
+deliberate difference.
+
+#### Scenario: The same behaviour
+
+- **WHEN** `run-net.sh bridge` ran against the bridge and `run-net.sh python` against the Python adapter, with the
+  same ITB and simulators
+- **THEN** `diff` of the two summaries prints nothing
+
+#### Scenario: A difference
+
+- **WHEN** one adapter reports a step or a report item that the other does not, or with another result or text
+- **THEN** the summaries differ in that line, and the comparison is recorded as diverged with the line
+
+### Requirement: The UI walkthrough takes its credentials from the environment
+
+The walkthrough SHALL log in to ITB's user interface with the user name in `ITB_VENDOR_USER` (default
+`vendor@example.org`) and the password in `ITB_VENDOR_PASSWORD`. It SHALL NOT read a password from a file, print
+it, or write it or the browser's session to disk. Without `ITB_VENDOR_PASSWORD` it SHALL exit non-zero before
+opening a browser. Screenshots and logs SHALL go to a directory that the repository ignores.
+
+#### Scenario: The two parts
+
+- **WHEN** the walkthrough runs as the vendor user with the bridge as the adapter
+- **THEN** *mCSD ITI-130 Directory* ends with SUCCESS without an interaction, *ch-iua HCP Token Request, run by a
+  person* ends with SUCCESS after the script filled the onboarding dialog, read the instructions, closed the dialog
+  and ran the client, and each script exits `0`
+
+#### Scenario: No password given
+
+- **WHEN** a walkthrough script is started without `ITB_VENDOR_PASSWORD`
+- **THEN** it exits non-zero with a message naming the variable, and no file was written
+
+### Requirement: The published files carry no secrets
+
+No tracked file SHALL contain a private key, a token, a password or a path in a user's home directory. Keys that a
+simulator generates SHALL be read from that simulator's work directory at run time, named by an environment
+variable. `check-public.sh` SHALL exit non-zero if a tracked file or a commit not yet pushed breaks this rule.
+
+#### Scenario: A clean tree
+
+- **WHEN** `itb/check-public.sh` runs on the repository after this change
+- **THEN** it exits `0`
+
+#### Scenario: A home path slips in
+
+- **WHEN** a tracked script contains an absolute path in a user's home directory
+- **THEN** `itb/check-public.sh` exits non-zero and names the file and line
+
+#### Scenario: Run output stays out
+
+- **WHEN** the net and the walkthrough have run
+- **THEN** `git status` shows no new file: summaries, client logs and screenshots are in an ignored directory
+
+### Requirement: The published files do not depend on a private repository
+
+No script, test suite file or compose file SHALL read from, write to or call into the repository
+`maestro-tutorial`, and no tracked Markdown file SHALL link to a target outside the repository's directory.
+`check-public.sh` SHALL exit non-zero if a tracked file breaks this rule. Naming a private repository in prose, as
+the home of the reference adapter or of a simulator a test case needs, is allowed.
+
+#### Scenario: A script reaches into the private repository
+
+- **WHEN** a script under `itb/` uses a path that contains `maestro-tutorial`
+- **THEN** `itb/check-public.sh` exits non-zero and names the file and line
+
+#### Scenario: A prerequisite named in prose
+
+- **WHEN** `itb/README.md` says that three test cases need the private ch-iua simulator and how to skip them
+- **THEN** `itb/check-public.sh` exits `0`
