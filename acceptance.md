@@ -126,7 +126,7 @@ local (UTC+1). Each run ran once; no result differed from the baseline, so nothi
 | the timeout run (below), 13:18:30 | FAILURE about 5 s after the step started, (B) not resumed, the pending interaction dropped | the same; `GET /interactions` `[]` afterwards | `7fdab3f2-35e1-4ce0-b98c-a97daebe8d14` | 1 onboarding SUCCESS; 2 setup SUCCESS; 3 the acknowledgement SUCCESS (ITB's own, at its timeout); 4 *Stop if nobody acknowledged in time* FAILURE; 4[T].1 the `exit` FAILURE; no resume step, no report step. The same five steps with the same results as the Python baseline's session `44af51a6-cf83-4051-83a7-e9c9ee89146f` (read again today) |
 | `../maestro-tutorial/itb/run-gazelle-sim.sh` (regression), 13:18:52 | SUCCESS / FAILURE as expected / SUCCESS, 21 PASSED | the same | `124cac6f-9c4e-4bd5-9bd0-084a31bec5f9`, `470451da-934a-43ca-b662-ceb5e15b458e`, `e3ed0ef2-6934-477c-8b9c-c240e4229b46` | `helloGazelle` SUCCESS, five steps, `INFO LOG to console. - PASSED - Successfully logged message to console.` (report 841 bytes, posted before the resume was answered); `helloGazelleUnknownSequence` FAILURE at step 1, `ERROR setup: HTTP 500 …`; `iuaHcpTokenSelfTest` SUCCESS, four steps, graded 21 (report 28 268 bytes). The phase 1 results |
 | `../maestro-tutorial/itb/run-mcsd.sh` (regression), 13:19:07 | 7 × SUCCESS, FAILURE as expected | the same | below | the phase 1 results |
-| the ITB UI walkthrough | SUCCESS, SUCCESS | not run here | | a driver step (the Playwright scripts are in the driver's scratchpad) |
+| the ITB UI walkthrough, as the vendor user | SUCCESS, SUCCESS | SUCCESS, SUCCESS | `88089f40-d235-4146-9f29-857dde10033a` (the person's run) | run by the driver, see *Driver verification*: mCSD Directory SUCCESS (ITI-130 PASSED); *ch-iua HCP Token Request, run by a person* SUCCESS, 21 graded PASSED. In the UI `delegateInteractions` is false, so the bridge sees the messaging steps only |
 
 `run-mcsd.sh`, test case `mcsdDirectory`, one run per sequence `EPR mCSD ITI-130 Directory - …`:
 
@@ -140,6 +140,24 @@ local (UTC+1). Each run ran once; no result differed from the baseline, so nothi
 | Update PractitionerRole - Error Case | SUCCESS | `42507c05-9de5-4cd7-b6b5-e55e14397995` | 4 482 bytes, PASSED, posted before the `receive` |
 | Transaction - Error Case | SUCCESS | `984cfcbf-dc5c-4892-920b-38a2fc847b0e` | 16 196 bytes, PASSED |
 | Add Update and Delete a PractitionerRole, against the Directory without `traceparent` (8659) | FAILURE, as expected | `b5780968-2283-4ee8-a6e2-cad6640326e3` | 14 627 bytes, FAILED; three items `ERROR ITI-130 - FAILED - Invalid traceparent: Trace parent must not be null or empty` |
+
+### Driver verification
+
+The driver repeated the runs after the commit `5674854`, with its own bridge on 8161 (PID 15055, stopped since) and
+`GazelleSimAdapter` at the bridge for their duration. Reported by the driver; not run in the session that wrote the
+sections above and below.
+
+| Run | Result | ITB session |
+|---|---|---|
+| `mvn install` | 213 tests, green | |
+| `run-iua-person.sh` delegated | SUCCESS, 21 PASSED | `f5a1bd3c-3909-47d9-a65c-bc47e3009f7e` |
+| the same with `SKIP=1` | SUCCESS | |
+| the timeout run | FAILURE, 12:24:27 to 12:24:33 UTC, with the log line *The acknowledgement timed out after 5000 ms; (B) is not resumed.*, no resume, `GET /interactions` `[]` afterwards | `732b03e1-05a7-45d5-a518-1b43d0f2e663` |
+| ITB UI walkthrough as the vendor user: mCSD Directory | SUCCESS (ITI-130 PASSED) | |
+| ITB UI walkthrough as the vendor user: *ch-iua HCP Token Request, run by a person* | SUCCESS, 21 graded PASSED | `88089f40-d235-4146-9f29-857dde10033a` |
+
+The Python adapter's log did not grow during any of these. Afterwards the parameter was set back to `:8160` and
+`helloGazelle` gave SUCCESS through the Python adapter.
 
 ### The delegated run in the bridge's log
 
