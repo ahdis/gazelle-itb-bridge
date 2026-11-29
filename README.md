@@ -5,8 +5,8 @@ and waits for a Gazelle Simulation Service API simulator through the bridge, and
 it, so that a script can complete over HTTP what ITB's REST API cannot. Later, possibly, Gazelle validators as ITB
 validation services.
 
-Quarkus 3.31.4, JDK 25. Status: phase 4, **the bridge is the adapter ITB uses by default, and runs as a container
-or as a jar**. The messaging half
+Quarkus 3.31.4, JDK 25. Status: phase 4, **the bridge is the adapter ITB uses by default, and runs as a container;
+the jar is the alternative without Docker**. The messaging half
 (phase 1, change `add-simulation-messaging`, archived): setup, resume, the wait for the report, and the
 SimulationReport as a GITB TAR, specified in
 [openspec/specs/simulation-messaging/spec.md](openspec/specs/simulation-messaging/spec.md), with the reasons in
@@ -18,10 +18,12 @@ delegated `interact` step is held, listed and completed over [`/interactions`](#
 change `add-test-suite-and-switch`, archived): the test suite, the ITB setup and the scripts that run it are in
 [`itb/`](#testing-against-itb), specified in [openspec/specs/acceptance-net/spec.md](openspec/specs/acceptance-net/spec.md)
 with its [design.md](openspec/changes/archive/2026-11-28-add-test-suite-and-switch/design.md). The container
-(phase 4, change `add-container`): an image and a compose file, [health endpoints](#health),
+(phase 4, change `add-container`, archived): an image and a compose file, [health endpoints](#health),
 [sessions that survive a restart](#sessions-over-a-restart) and [optional tokens](#authentication), specified in
-the change's specs under [openspec/changes/add-container/](openspec/changes/add-container/) with its
-[design.md](openspec/changes/add-container/design.md) until it is archived. How each phase did against ITB is in
+[openspec/specs/container-deployment/spec.md](openspec/specs/container-deployment/spec.md),
+[openspec/specs/session-persistence/spec.md](openspec/specs/session-persistence/spec.md) and
+[openspec/specs/api-authentication/spec.md](openspec/specs/api-authentication/spec.md) with its
+[design.md](openspec/changes/archive/2026-11-29-add-container/design.md). How each phase did against ITB is in
 [acceptance.md](acceptance.md).
 
 The bridge is a port of the Python adapter `gazelle-sim-adapter.py` in the private repository `maestro-tutorial`.
@@ -43,7 +45,7 @@ mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install  
 The tests need neither ITB nor a simulator nor Docker: they play ITB against the bridge, with a stub simulator and
 a stub of ITB's callback, and check the bridge's JSON against ITB's OpenAPI documents (`gitb-types-specs`).
 
-**As a container** (Docker with compose), from the output of that build:
+**As a container** (Docker with compose), the default on 8161, from the output of that build:
 
 ```bash
 docker compose -f itb/docker-compose.bridge.yml up -d --build      # http://127.0.0.1:8161
@@ -74,7 +76,7 @@ A second bridge next to one that holds 8161:
 `COMPOSE_PROJECT_NAME=gazelle-itb-bridge-second BRIDGE_PORT=8162 docker compose -f itb/docker-compose.bridge.yml up -d`,
 and `itb/use-adapter.sh http://127.0.0.1:8162` to point ITB at it.
 
-**As a jar**, without Docker:
+**As a jar**, the alternative without Docker:
 
 ```bash
 $JAVA_HOME/bin/java -jar target/quarkus-app/quarkus-run.jar                      # http://127.0.0.1:8161
@@ -82,8 +84,10 @@ $JAVA_HOME/bin/java -jar target/quarkus-app/quarkus-run.jar                     
 
 The jar and the container are the same application with other defaults: the jar listens on `127.0.0.1` and keeps
 its sessions in memory; the container listens on all its interfaces behind a port published on the host's loopback,
-keeps its sessions in a volume, and calls the host for loopback addresses. Only one of them can hold 8161, and the
-container comes back after a reboot (`restart: unless-stopped`): if the jar cannot bind, look for the container.
+keeps its sessions in a volume, and calls the host for loopback addresses. Only one of them can hold 8161, which
+is the container's by default: stop it (`docker compose -f itb/docker-compose.bridge.yml stop`) before starting the
+jar there. The container comes back after a reboot (`restart: unless-stopped`): if the jar cannot bind, look for
+the container.
 
 **Linux is not verified.** The container was run on Docker Desktop for macOS, where `host.docker.internal` reaches
 whatever the host has bound to `127.0.0.1`. On Linux that name is the Docker bridge's address, from which a

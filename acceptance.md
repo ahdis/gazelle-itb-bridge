@@ -448,7 +448,7 @@ path, a PEM key block, a Markdown link out of the repository, and the private re
 ## add-container (phase 4), 2026-11-28
 
 The bridge as a container next to ITB, with health endpoints, sessions that survive a restart and two optional
-tokens (change `add-container`, [design.md](openspec/changes/add-container/design.md)). Times are local (UTC+1);
+tokens (change `add-container`, [design.md](openspec/changes/archive/2026-11-29-add-container/design.md)). Times are local (UTC+1);
 the container's own log is in UTC, one hour behind. No token and no password is in this section: where one was
 used, it was generated into a `/tmp` work directory of mode 700, read from there by the commands, and the directory
 was removed afterwards.
@@ -657,7 +657,7 @@ compose -f itb/docker-compose.bridge.yml down -v` removed the container, its vol
 
 ### What the runs settled
 
-Items [design.md](openspec/changes/add-container/design.md) marked as an estimate or an inference, and what
+Items [design.md](openspec/changes/archive/2026-11-29-add-container/design.md) marked as an estimate or an inference, and what
 differed from it:
 
 - **The rewrite works end to end** (D3, risk 1). All three simulators of the net took setup and resume addressed

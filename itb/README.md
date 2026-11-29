@@ -28,7 +28,7 @@ itb/
 |---|---|---|
 | 9000 | ITB's user interface and REST API (`gitb-ui`) | `docker compose up -d` |
 | 8080 | ITB's test engine (`gitb-srv`); the adapter answers to `http://localhost:8080/itbsrv` | the same |
-| 8161 | the bridge, the adapter ITB uses by default | you: `docker compose -f itb/docker-compose.bridge.yml up -d --build`, or the jar; see [The bridge](#the-bridge) |
+| 8161 | the bridge, the adapter ITB uses by default | you: `docker compose -f itb/docker-compose.bridge.yml up -d --build` (the container, the default), or the jar instead; see [The bridge](#the-bridge) |
 | 8160 | the Python reference adapter, if you have it (it is in the private repository `maestro-tutorial`) | you |
 | 8081 | Hello Gazelle simulator | you, [below](#hello-gazelle) |
 | 8648 | Gazelle mCSD simulator | `simulators/start-mcsd-simulator.sh` |
@@ -44,8 +44,9 @@ missing. The one exception is `run-restart.sh`, which restarts the one container
 
 ## The bridge
 
-Build it with JDK 25, then start it as a container, or as a jar. Either is the adapter on `127.0.0.1:8161`; only
-one of them can hold that port.
+Build it with JDK 25, then start it as a container, which is the default, or as a jar where there is no Docker.
+Either is the adapter on `127.0.0.1:8161`; only one of them can hold that port, so stop the container before
+starting the jar there.
 
 ```bash
 mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install     # from the repository's directory
@@ -54,7 +55,7 @@ docker compose -f itb/docker-compose.bridge.yml up -d --build      # the contain
 docker compose -f itb/docker-compose.bridge.yml ps                 # gazelle-itb-bridge-adapter-bridge-1, healthy
 docker compose -f itb/docker-compose.bridge.yml logs -f bridge
 
-java -jar target/quarkus-app/quarkus-run.jar                       # or the jar, http://127.0.0.1:8161
+java -jar target/quarkus-app/quarkus-run.jar                       # instead of the container: the jar, http://127.0.0.1:8161
 ```
 
 `docker-compose.bridge.yml` is a compose project of its own, `gazelle-itb-bridge-adapter`: one container, one
