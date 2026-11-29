@@ -730,3 +730,30 @@ Bearer` without it, and the log had the refusal and not the token.
 - Whether the container takes over 8161 from the jar is the driver's decision (design.md, Migration Plan); the
   jar that runs there is still the build of phase 3, without this change.
 - The change is not archived.
+
+### Driver verification (2026-11-29)
+
+Run again by the driver, on this repository at `1b72d5e`:
+
+- `mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install`: exit `0`, 345 tests, none
+  failed or skipped. `itb/check-public.sh` exit `0`; the commits since the proposal hold no token, password or home
+  path.
+- A fresh container on 8162 (`COMPOSE_PROJECT_NAME=gazelle-itb-bridge-acceptance BRIDGE_PORT=8162 docker compose -f
+  itb/docker-compose.bridge.yml up -d --build`), ready `UP`.
+- `itb/run-net.sh driver4 http://127.0.0.1:8162`: exit `0`; `out/net-driver4.txt` is identical to
+  `out/net-python.txt` and `out/net-bridge.txt`. The jar's log did not grow.
+- `BRIDGE_CONTAINER=gazelle-itb-bridge-acceptance-bridge-1 GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162
+  itb/run-restart.sh`: exit `0`, all seven steps SUCCESS; interaction `1f3ad3cb-b8e5-42f8-9757-16de1f9aee33`
+  listed before and after the restart; the container's log shows the session loaded with one pending interaction.
+- **Task 7.3, the UI walkthrough through the container**, with the vendor's password in the environment of the
+  `node` command only: `itb/ui/mcsd.mjs` exit `0`, SUCCESS (`47db1145-4c7b-489f-bedb-067e3d96f201`, ITI-130
+  PASSED); `itb/ui/iua-person.mjs` exit `0`, SUCCESS (`e3984c7a-8072-4fa7-8c8b-5d942e693db9`, PASSED, coverage
+  54). Both sessions are in the container's log; the jar's log did not grow; the password is in no file of the
+  repository.
+- `itb/use-adapter.sh bridge`, the acceptance container removed with `down -v`, `helloGazelle` SUCCESS.
+
+**The switch, decided by the user at review:** the jar (PID 67260) was stopped by its PID, and
+`docker compose -f itb/docker-compose.bridge.yml up -d` started `gazelle-itb-bridge-adapter-bridge-1` on
+`127.0.0.1:8161` (`restart: unless-stopped`, volume `gazelle-itb-bridge-adapter_sessions`).
+`TEST_CASES=helloGazelle itb/run-gazelle-sim.sh` through it: SUCCESS (`ca8522af-80ab-4f3a-954f-92b392cd3789`), with
+the rewritten addresses in its log. `GazelleSimAdapter` stays `http://host.docker.internal:8161`.

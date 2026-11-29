@@ -120,7 +120,7 @@ table before and after (a `SELECT`, as in phase 3).
   loaded at start and the `notifyForMessage` answered `200`; then once more against a second container started
   without a store directory (`BRIDGE_STORE_DIR=` on a free port, its own project name): the script exits non-zero
   and says that the interaction is gone. Remove that second container.
-- [ ] 7.3 **Driver step** (decided at review, 2026-11-28: the driver runs it after the apply; not run by the
+- [x] 7.3 **Driver step** (decided at review, 2026-11-28: the driver runs it after the apply; not run by the
   apply and not ticked by it). The UI walkthrough through the container: `itb/ui/mcsd.mjs` and `itb/ui/iua-person.mjs` as in phase 3,
   with `ITB_VENDOR_PASSWORD` from the driver in the environment of the command only. Verify: both end as in
   phase 3's record, the screenshots are in `itb/out/ui/`, and no file holds the password (`grep` over the
