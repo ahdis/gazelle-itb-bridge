@@ -89,9 +89,15 @@ export async function reportDetails(page, dialog, text) {
  * In video mode: a terminal panel over the page that replays what a command printed, line by line, so that what
  * happens outside the browser is seen too. Long lines are cut, JSON and token bodies are left out.
  */
-export async function terminal(page, command, output, { title = 'terminal', delay = 260 } = {}) {
+export async function terminal(page, command, output, { title = 'terminal', delay = 260, omit = null } = {}) {
   if (!VIDEO) return;
-  const lines = output.split('\n').filter(l => /^\d+\. |^   [A-Za-z]/.test(l) && !/^   (eyJ|grant_type=)/.test(l))
+  // omit: a pattern for headings whose section is left out (with the lines up to the next heading)
+  let skipping = false;
+  const kept = output.split('\n').filter(l => {
+    if (/^\d+\. /.test(l)) skipping = !!(omit && omit.test(l));
+    return !skipping;
+  });
+  const lines = kept.filter(l => /^\d+\. |^   [A-Za-z]/.test(l) && !/^   (eyJ|grant_type=)/.test(l))
     .map(l => l.length > 150 ? l.slice(0, 147) + '…' : l);
   // A command may number kinds of steps rather than count them (iua-client.py repeats 3. to 5. for its second
   // token): the replay counts the headings through, with a blank line before each.
@@ -127,6 +133,61 @@ export async function terminal(page, command, output, { title = 'terminal', dela
   }
   await page.waitForTimeout(2500);
   await page.evaluate(() => document.getElementById('walkthrough-terminal')?.remove());
+}
+
+/**
+ * In video mode: a terminal panel on the left half of the page that shows a command's output as it comes, next to
+ * ITB's session log, which is moved to the right half. push(line) shows one line of the output (filtered as in
+ * terminal(): headings counted through, sections matching omit left out, JSON and token bodies left out, long
+ * lines cut); close() removes the panel and puts the log back.
+ */
+export async function liveTerminal(page, command, { title = 'terminal', omit = null, width = 640 } = {}) {
+  if (!VIDEO) return { push() {}, async flush() {}, async close() {} };
+  await page.evaluate(({ title, command, width }) => {
+    const style = document.createElement('style');
+    style.id = 'walkthrough-side-by-side';
+    style.textContent = 'app-session-log-modal, .modal-dialog:has(app-session-log-modal) { }'
+      + ' .modal-dialog:has(app-session-log-modal) { margin: 40px 12px 0 auto !important; max-width: ' + (1400 - width - 40) + 'px !important; }'
+      + ' .modal-backdrop { opacity: .25 !important; }';
+    document.head.appendChild(style);
+    const el = document.createElement('div');
+    el.id = 'walkthrough-terminal';
+    el.style.cssText = 'position:fixed;left:12px;width:' + width + 'px;top:40px;bottom:110px;z-index:99999;background:#111418;'
+      + 'color:#d6dde6;font:12px/1.45 ui-monospace,Menlo,monospace;border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,.5);'
+      + 'display:flex;flex-direction:column;overflow:hidden';
+    el.innerHTML = '<div style="background:#2a2f37;color:#aab3bf;padding:6px 12px;font:600 13px system-ui">' + title
+      + '</div><pre id="walkthrough-terminal-body" style="margin:0;padding:10px 12px;overflow:hidden;flex:1;white-space:pre"></pre>';
+    document.body.appendChild(el);
+    el.querySelector('pre').textContent = '$ ' + command + '\n';
+  }, { title, command, width });
+  let step = 0, skipping = false;
+  const pending = [];
+  const push = raw => {
+    if (/^\d+\. /.test(raw)) skipping = !!(omit && omit.test(raw));
+    if (skipping || !/^\d+\. |^   [A-Za-z]/.test(raw) || /^   (eyJ|grant_type=)/.test(raw)) return;
+    let line = raw.length > 100 ? raw.slice(0, 97) + '…' : raw;
+    if (/^\d+\. /.test(line)) { if (step) pending.push(''); line = `${++step}. ` + line.replace(/^\d+\. /, ''); }
+    pending.push(line);
+  };
+  const flush = async () => {
+    while (pending.length) {
+      const line = pending.shift();
+      await page.evaluate(line => {
+        const pre = document.getElementById('walkthrough-terminal-body');
+        if (!pre) return;
+        const span = document.createElement('span');
+        span.textContent = line + '\n';
+        if (/^\d+\. /.test(line)) span.style.color = '#7cc4ff';
+        pre.appendChild(span);
+        pre.scrollTop = pre.scrollHeight;
+      }, line);
+    }
+  };
+  const close = async () => {
+    await flush();
+    await page.evaluate(() => { document.getElementById('walkthrough-terminal')?.remove(); document.getElementById('walkthrough-side-by-side')?.remove(); });
+  };
+  return { push, flush, close };
 }
 
 /** A browser, a fresh context without stored state, and a page that is logged in. */

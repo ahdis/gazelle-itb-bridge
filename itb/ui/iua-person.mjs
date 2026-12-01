@@ -23,7 +23,7 @@
 // In itb/out/ui/: iua-*.png, iua-instruction.txt, iua-client.log (the client's log may hold tokens of the
 // test session; the directory is not tracked).
 import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption, reveal, reportDetails, terminal,
-  openLog, logLines, progressEntries, closeLog, ended } from './lib.mjs';
+  openLog, logLines, progressEntries, closeLog, ended, liveTerminal, VIDEO } from './lib.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,12 +38,29 @@ const WORK = process.env.IUA_AS_SIM_WORK || '/tmp/ch-iua-as-sim';
 const PROGRESS = !!process.env.ITB_UI_PROGRESS;
 const PROGRESS_STEPS = (process.env.ITB_UI_PROGRESS_STEPS || '').split(',').map(step => step.trim()).filter(Boolean);
 
-/** Run the client without blocking the page, so that the open log can be read while it runs. */
-function runClient(args) {
+/**
+ * Run the client without blocking the page, so that the open log can be read while it runs. onLine gets each line
+ * of its output as it comes. pause (seconds, video mode only): the client waits that long before each HTTP request,
+ * so that a viewer can follow it; the client itself is not changed (a wrapper delays urllib's opener). JWK Set
+ * requests are not delayed: the client's own check of the last token must come before (B) ends, 2 s after it.
+ */
+function runClient(args, { onLine = null, pause = 0 } = {}) {
   return new Promise(resolve => {
-    const child = spawn('python3', args, { cwd: IUA });
-    let stdout = '', stderr = '';
-    child.stdout.on('data', data => { stdout += data; });
+    const wrapper = 'import runpy, sys, time, urllib.request\n'
+      + `pause = ${Number(pause) || 0}\n`
+      + 'open_ = urllib.request.OpenerDirector.open\n'
+      + 'def slow(self, req, *a, **k):\n    url = getattr(req, "full_url", str(req))\n    if not url.rstrip("/").endswith("/jwks"): time.sleep(pause)\n    return open_(self, req, *a, **k)\n'
+      + 'if pause: urllib.request.OpenerDirector.open = slow\n'
+      + 'sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name="__main__")\n';
+    const child = spawn('python3', ['-u', '-c', wrapper, ...args], { cwd: IUA });
+    let stdout = '', stderr = '', partial = '';
+    child.stdout.on('data', data => {
+      stdout += data;
+      if (!onLine) return;
+      const parts = (partial + data).split('\n');
+      partial = parts.pop();
+      parts.forEach(onLine);
+    });
     child.stderr.on('data', data => { stderr += data; });
     child.on('error', error => resolve({ status: null, stdout, stderr: stderr + String(error) }));
     child.on('close', status => resolve({ status, stdout, stderr }));
@@ -59,12 +76,15 @@ async function runClientWatchingTheLog(page, args) {
   const before = progressEntries(await logLines(page)).length;
   console.log(`"View log" is open: ${before} progress entries before the client runs`);
   await caption(page, 'The session log stays open. (B) reports what it sees while the client runs.', 3);
+  const side = await liveTerminal(page, `python3 iua-client.py all --issuer <issuer> --client-id ${CLIENT} ...`,
+    { title: "The vendor's terminal: the client under test", omit: /^\d+\. the access token/ });
+  await caption(page, 'Left: the vendor runs the client. Right: ITB\'s session log, where (B) reports each request it sees.', 0);
   let client = null;
-  runClient(args).then(done => { client = done; });
+  runClient(args, { onLine: side.push, pause: VIDEO ? 2.5 : 0 }).then(done => { client = done; });
   const samples = [];
   let entries = [];
   for (let i = 0; i < 90; i++) {
-    await page.waitForTimeout(2000);
+    for (let k = 0; k < 4; k++) { await page.waitForTimeout(500); await side.flush(); }
     const over = await ended(page);
     entries = progressEntries(await logLines(page));
     samples.push({ count: entries.length, over });
@@ -74,6 +94,9 @@ async function runClientWatchingTheLog(page, args) {
     if (client && over) break;
   }
   if (!client) fail('iua-client.py has not ended after 180 s');
+  await side.flush();
+  await caption(page, 'The client\'s requests on the left, (B)\'s view of them on the right: metadata, basic token, JWK Set, extended token, then its grading: 21 checks, 21 PASS.', 9);
+  await side.close();
   await shot(page, 'iua-progress-log');
   fs.writeFileSync(path.join(OUT, 'iua-progress-log.txt'), entries.map(e => `[${e.label}] ${e.text}`).join('\n') + '\n');
   await closeLog(page);
@@ -156,10 +179,12 @@ try {
   fs.writeFileSync(path.join(OUT, 'iua-client.log'), (client.stdout || '') + (client.stderr || ''));
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('iua-client.py all: exit ' + client.status);
-  await terminal(page, `python3 iua-client.py all --issuer ${issuer} --client-id ${CLIENT} ...`,
-    (client.stdout || '') + (client.stderr || ''), { title: "The vendor's terminal: the Authorization Client under test (iua-client.py)" });
+  if (!PROGRESS) await caption(page, 'The vendor\'s own terminal: what the client sent to (B), and (B)\'s answers.', 1);
+  if (!PROGRESS) await terminal(page, `python3 iua-client.py all --issuer ${issuer} --client-id ${CLIENT} ...`,
+    (client.stdout || '') + (client.stderr || ''), { title: "The vendor's terminal: the Authorization Client under test (iua-client.py)",
+      omit: /^\d+\. the access token/ });
 
-  await caption(page, 'The client is done. Two seconds after the second token, (B) grades the session and reports.', 3);
+  await caption(page, 'These are the client\'s requests. (B) grades each one against the CH IUA requirements; its verdict follows in the report.', 5);
   await finished(page, 120);
   await shot(page, 'iua-5-finished');
   await caption(page, 'Finished: every step is green. Open the report of "Wait for (B)\'s grading report".', 4);
