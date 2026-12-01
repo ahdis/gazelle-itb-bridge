@@ -274,7 +274,7 @@ export function progressEntries(lines) {
 }
 
 export async function closeLog(page) {
-  await page.locator('app-session-log-modal .modal-footer button').last().click();
+  await page.locator('app-session-log-modal .modal-footer button:has-text("Close")').first().click();
   await page.waitForTimeout(800);
 }
 

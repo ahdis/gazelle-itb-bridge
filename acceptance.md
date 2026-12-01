@@ -932,3 +932,30 @@ Docs outside this repository that this change makes out of date are listed in
 `gazelle-itb-bridge-plan.md` and `DEVELOPING.md` (the interface now has its durable home in the capability
 `progress-events`, requirement *The interface a simulator implements*), and the private tutorial repository.
 
+
+### Driver steps (tasks 5.4 to 5.8), 2026-12-01
+
+Run by the driver on this repository at `f5c58d3` plus the fix below, with ch-iua-simulator at `1cccbf5`.
+
+- **Builds.** ch-iua: `as-core` installed, `authorization-server-simulator` 411 tests (6 skipped), the catalogue check
+  green. This repository: 422 tests, none failed or skipped.
+- **(B) restarted (5.4).** The (B) the driver had started that morning was stopped by its PID and started again from
+  the new build. Its checksum is `0x9F6B7B48` (was `0x6F17EA37`), and all nine sequences declare `progress_url`. The
+  container `gazelle-itb-bridge-adapter-bridge-1` was rebuilt from this change (`docker compose -f
+  itb/docker-compose.bridge.yml up -d --build`) and holds 8161; `GazelleSimAdapter` stayed
+  `http://host.docker.internal:8161`.
+- **5.5** `EXPECT_PROGRESS=1 itb/run-iua-person.sh` through the container: SUCCESS, 21 PASSED, and nine progress
+  entries in the session log in the order of the client's steps: the wait, metadata, the basic token request, the
+  JWK Set, the extended token request, "grading in 2 s", the JWK Set, "Run ended: completed", and "Graded 21 checks:
+  21 PASS, 0 FAIL". The grading entry arrived before ITB's `finalize` with (B)'s `progress.flush` at `0s`.
+- **5.6** Stage 2 of the net, with Hello Gazelle on 8081, the stub on 8659 and the Python adapter on 8160 started by
+  the driver for it and stopped by their PIDs afterwards: `itb/run-net.sh progress-bridge bridge` and
+  `itb/run-net.sh progress-python python` both exit `0`; the two summaries (98 lines) are identical to each other
+  and to `net-bridge.txt` of 2026-11-28.
+- **5.7** `ITB_UI_PROGRESS=1 ITB_UI_PROGRESS_STEPS="metadata request,basic token request,extended token
+  request,grading" node itb/ui/iua-person.mjs`, the vendor's password in the command's environment only: with *View
+  log* open, the entries grew from 1 to 7 to 9 while the session ran; the four steps came in the order given;
+  SUCCESS. The first run found a bug: `closeLog` clicked the last button of the dialog's footer, which is
+  *Download*, so the dialog stayed open and the next click timed out. Fixed (the button named *Close*); the second
+  run passed.
+- **5.8** 8081, 8659 and 8160 free again; (B), the realm, mCSD and its stub on 8649, ITB and the container running.

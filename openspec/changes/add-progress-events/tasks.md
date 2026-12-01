@@ -101,22 +101,22 @@ the script of 5.7 (written, **not run**), and the clean-up and the record of 5.8
 - [x] 5.3 `itb/run-net.sh python` (if the Python adapter runs): identical to the baseline `net-python.txt` and to
   `net-progress.txt`. Then `itb/use-adapter.sh bridge`; verify ITB's parameter reads
   `http://host.docker.internal:8161`.
-- [ ] 5.4 (driver) **Wait for the driver: ch-iua's change is applied and (B) restarted.** Then record (B)'s sequence
+- [x] 5.4 (driver) **Wait for the driver: ch-iua's change is applied and (B) restarted.** Then record (B)'s sequence
   checksum next to `0x6F17EA37` and which of its sequences declare `progress_url`.
-- [ ] 5.5 (driver) `run-iua-person.sh`: with `EXPECT_PROGRESS=1`, count the session log entries that carry a simulator
+- [x] 5.5 (driver) `run-iua-person.sh`: with `EXPECT_PROGRESS=1`, count the session log entries that carry a simulator
   label, print the count, exit non-zero at zero; without it, unchanged. Then, ITB pointed at the jar,
   `EXPECT_PROGRESS=1 itb/run-iua-person.sh` against the real (B). Expected: SUCCESS, at least one
   `[ch-iua-authorization-server]` entry, the entries in the order of the jar's `progress … #<n>` lines, and the
   same number of both. Record the entries in `acceptance.md`.
-- [ ] 5.6 (driver) Stage 2 of the net: `itb/run-net.sh progress2 http://127.0.0.1:8162` and `itb/run-net.sh python`.
+- [x] 5.6 (driver) Stage 2 of the net: `itb/run-net.sh progress2 http://127.0.0.1:8162` and `itb/run-net.sh python`.
   Expected: both summaries identical to each other and to the baseline, although (B) now sends events through
   the bridge. A differing line is a finding for the driver (the interface forbids that events change a report),
   not something to filter away.
-- [ ] 5.7 (driver) `itb/ui/iua-person.mjs` with `ITB_UI_PROGRESS=1` and `ITB_UI_PROGRESS_STEPS` (D12): "View log" open on
+- [x] 5.7 (driver) `itb/ui/iua-person.mjs` with `ITB_UI_PROGRESS=1` and `ITB_UI_PROGRESS_STEPS` (D12): "View log" open on
   the execution page while the client runs, the two checks, a screenshot of the open log in `itb/out/ui/`.
   Without the variable the script is the one of before. Run it if `ITB_VENDOR_PASSWORD` is in the environment;
   otherwise leave this task unticked for the driver and write the command into `acceptance.md`.
-- [ ] 5.8 (driver) Clean up and record: stop the jar by its PID, `itb/use-adapter.sh bridge`, verify the parameter and
+- [x] 5.8 (driver) Clean up and record: stop the jar by its PID, `itb/use-adapter.sh bridge`, verify the parameter and
   that the container on 8161, ITB and the simulators are running as before. `acceptance.md` gets the section
   `add-progress-events` with what ran, the results next to the baselines, and the docs outside this repository
   that the driver has to change (the list in proposal.md). `itb/check-public.sh`, commit.
