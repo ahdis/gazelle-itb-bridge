@@ -52,12 +52,81 @@ export async function caption(page, text, seconds = 4) {
   await page.waitForTimeout(seconds * 1000);
 }
 
+/** In video mode: scroll slowly to the bottom of the page, so that every step of the diagram is seen, and back. */
+export async function reveal(page) {
+  if (!VIDEO) return;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  for (let y = 0; y <= height; y += 60) { await page.evaluate(y => window.scrollTo(0, y), y); await page.waitForTimeout(80); }
+  await page.waitForTimeout(2000);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(500);
+}
+
+/**
+ * In video mode: open the simulator's whole SimulationReport (the magnifier on the row "report" of an open step
+ * report), scroll through it, and close it again.
+ */
+export async function reportDetails(page, dialog, text) {
+  if (!VIDEO) return;
+  const row = dialog.locator('.row, tr, div').filter({ hasText: /^\s*report\s*$/ }).first();
+  let button = row.locator('button:has(.fa-magnifying-glass)');
+  if (!(await button.count())) button = dialog.locator('button:has(.fa-magnifying-glass)').last();
+  await button.first().click();
+  await page.waitForTimeout(1500);
+  await caption(page, text, 4);
+  const view = page.locator('.modal-content').last();
+  const box = await view.boundingBox();
+  if (box) {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 30; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(250); }
+  }
+  await page.waitForTimeout(1500);
+  await view.locator('.modal-footer button:has-text("Close")').first().click();
+  await page.waitForTimeout(800);
+}
+
+/**
+ * In video mode: a terminal panel over the page that replays what a command printed, line by line, so that what
+ * happens outside the browser is seen too. Long lines are cut, JSON and token bodies are left out.
+ */
+export async function terminal(page, command, output, { title = 'terminal', delay = 260 } = {}) {
+  if (!VIDEO) return;
+  const lines = output.split('\n').filter(l => /^\d+\. |^   [A-Za-z]/.test(l) && !/^   (eyJ|grant_type=)/.test(l))
+    .map(l => l.length > 150 ? l.slice(0, 147) + '…' : l);
+  await page.evaluate(({ title, command }) => {
+    const el = document.createElement('div');
+    el.id = 'walkthrough-terminal';
+    el.style.cssText = 'position:fixed;left:40px;right:40px;top:90px;bottom:110px;z-index:99999;background:#111418;'
+      + 'color:#d6dde6;font:13px/1.45 ui-monospace,Menlo,monospace;border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,.5);'
+      + 'display:flex;flex-direction:column;overflow:hidden';
+    el.innerHTML = '<div style="background:#2a2f37;color:#aab3bf;padding:6px 12px;font:600 13px system-ui">' + title
+      + '</div><pre id="walkthrough-terminal-body" style="margin:0;padding:12px 16px;overflow:hidden;flex:1;white-space:pre-wrap"></pre>';
+    document.body.appendChild(el);
+    el.querySelector('pre').textContent = '$ ' + command + '\n';
+  }, { title, command });
+  for (const line of lines) {
+    await page.evaluate(line => {
+      const pre = document.getElementById('walkthrough-terminal-body');
+      const span = document.createElement('span');
+      span.textContent = line + '\n';
+      if (/^\d+\. /.test(line)) span.style.color = '#7cc4ff';
+      if (/^\s+PASS/.test(line)) span.style.color = '#7ee787';
+      if (/^\s+FAIL/.test(line)) span.style.color = '#ff7b72';
+      pre.appendChild(span);
+      pre.scrollTop = pre.scrollHeight;
+    }, line);
+    await page.waitForTimeout(/^\d+\. /.test(line) ? delay * 4 : delay);
+  }
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => document.getElementById('walkthrough-terminal')?.remove());
+}
+
 /** A browser, a fresh context without stored state, and a page that is logged in. */
 export async function open() {
   const { user, password } = credentials();
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch({ headless: !process.env.ITB_UI_HEADED, slowMo: VIDEO ? 250 : 0 });
-  const viewport = { width: 1400, height: 900 };
+  const viewport = VIDEO ? { width: 1400, height: 1050 } : { width: 1400, height: 900 };
   const context = await browser.newContext(VIDEO ? { viewport, recordVideo: { dir: VIDEO, size: viewport } } : { viewport });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);

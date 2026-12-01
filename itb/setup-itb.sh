@@ -61,7 +61,7 @@ call PUT /specification "$ITB_COMMUNITY_KEY" \
 # The identifier must be the actor id in testSuite.xml (MaestroSUT, kept from the suite's first home):
 # otherwise the deploy creates a second actor with a generated key.
 call PUT /actor "$ITB_COMMUNITY_KEY" \
-  "{\"identifier\":\"MaestroSUT\",\"name\":\"Maestro SUT\",\"specification\":\"$ITB_SPECIFICATION\",\"default\":true,\"apiKey\":\"$ITB_ACTOR\"}"
+  "{\"identifier\":\"MaestroSUT\",\"name\":\"System under test\",\"specification\":\"$ITB_SPECIFICATION\",\"default\":true,\"apiKey\":\"$ITB_ACTOR\"}"
 
 echo "== organisation and system (community key) =="
 call PUT /organisation "$ITB_COMMUNITY_KEY" \

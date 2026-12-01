@@ -15,7 +15,7 @@
 // adapter sees the messaging steps only. Exit 0 only if the test case succeeded.
 // In itb/out/ui/: iua-*.png, iua-instruction.txt, iua-client.log (the client's log may hold tokens of the
 // test session; the directory is not tracked).
-import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption } from './lib.mjs';
+import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption, reveal, reportDetails, terminal } from './lib.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,15 +81,19 @@ try {
   fs.writeFileSync(path.join(OUT, 'iua-client.log'), (client.stdout || '') + (client.stderr || ''));
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('iua-client.py all: exit ' + client.status);
+  await terminal(page, `python3 iua-client.py all --issuer ${issuer} --client-id ${CLIENT} ...`,
+    (client.stdout || '') + (client.stderr || ''), { title: "The vendor's terminal: the Authorization Client under test (iua-client.py)" });
 
   await caption(page, 'The client is done. Two seconds after the second token, (B) grades the session and reports.', 3);
   await finished(page, 120);
   await shot(page, 'iua-5-finished');
   await caption(page, 'Finished: every step is green. Open the report of "Wait for (B)\'s grading report".', 4);
   const { outcome, session } = await result(page);
-  const { text } = await stepReport(page, "Wait for (B)'s grading report");
+  await reveal(page);
+  const { text, dialog } = await stepReport(page, "Wait for (B)'s grading report");
   await shot(page, 'iua-6-report');
   await caption(page, '(B)\'s verdict: PASSED, with the checks it graded for this sequence.', 6);
+  await reportDetails(page, dialog, 'The whole SimulationReport of (B): every requirement it graded, with the evidence from the client\'s requests.');
   const line = (/ch-iua HCP Token Request - \w+ - [^\n]*/.exec(text) || [''])[0];
   const passed = /ch-iua HCP Token Request - PASSED/.test(text);
   console.log(`${NAME}: ${outcome} (session ${session}); the report step: ${line || 'no line of (B)'}`);

@@ -7,7 +7,7 @@
 	</metadata>
 	<actors>
 		<gitb:actor id="MaestroSUT">
-			<gitb:name>Maestro SUT</gitb:name>
+			<gitb:name>System under test</gitb:name>
 			<gitb:desc>The system under test.</gitb:desc>
 		</gitb:actor>
 		<gitb:actor id="GazelleSimulator">
