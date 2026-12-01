@@ -5,7 +5,7 @@ and waits for a Gazelle Simulation Service API simulator through the bridge, and
 it, so that a script can complete over HTTP what ITB's REST API cannot. Later, possibly, Gazelle validators as ITB
 validation services.
 
-Quarkus 3.31.4, JDK 25. Status: phase 4, **the bridge is the adapter ITB uses by default, and runs as a container;
+Quarkus 3.31.4, JDK 25. Status: phase 5, **the bridge is the adapter ITB uses by default, and runs as a container;
 the jar is the alternative without Docker**. The messaging half
 (phase 1, change `add-simulation-messaging`, archived): setup, resume, the wait for the report, and the
 SimulationReport as a GITB TAR, specified in
@@ -23,7 +23,11 @@ with its [design.md](openspec/changes/archive/2026-11-28-add-test-suite-and-swit
 [openspec/specs/container-deployment/spec.md](openspec/specs/container-deployment/spec.md),
 [openspec/specs/session-persistence/spec.md](openspec/specs/session-persistence/spec.md) and
 [openspec/specs/api-authentication/spec.md](openspec/specs/api-authentication/spec.md) with its
-[design.md](openspec/changes/archive/2026-11-29-add-container/design.md). How each phase did against ITB is in
+[design.md](openspec/changes/archive/2026-11-29-add-container/design.md). Progress events
+(phase 5, change `add-progress-events`, archived): what a simulator observes while a simulation runs, shown in
+[ITB's session log](#progress-events) as it happens, specified in
+[openspec/specs/progress-events/spec.md](openspec/specs/progress-events/spec.md) with its
+[design.md](openspec/changes/archive/2026-12-01-add-progress-events/design.md). How each phase did against ITB is in
 [acceptance.md](acceptance.md).
 
 The bridge is a port of the Python adapter `gazelle-sim-adapter.py` in the private repository `maestro-tutorial`.

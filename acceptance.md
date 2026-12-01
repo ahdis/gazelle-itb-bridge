@@ -761,7 +761,7 @@ the rewritten addresses in its log. `GazelleSimAdapter` stays `http://host.docke
 ## add-progress-events (phase 5), 2026-12-01
 
 A simulator's progress in ITB's session log (change `add-progress-events`,
-[design.md](openspec/changes/add-progress-events/design.md)). Times are local (UTC+1). No password and no token is
+[design.md](openspec/changes/archive/2026-12-01-add-progress-events/design.md)). Times are local (UTC+1). No password and no token is
 in this section; none was used.
 
 **What is the driver's, and not ticked in `tasks.md`:** everything that needs ch-iua's (B) with its own change
@@ -928,7 +928,7 @@ posts after ITB's `finalize` is answered `404` by the bridge and is in neither n
 forwards after ITB ended the session is answered `403` by ITB: it is a `WARN` line of the jar and not an entry.
 
 Docs outside this repository that this change makes out of date are listed in
-[proposal.md](openspec/changes/add-progress-events/proposal.md), *Impact*: the workspace's `AGENTS.md`,
+[proposal.md](openspec/changes/archive/2026-12-01-add-progress-events/proposal.md), *Impact*: the workspace's `AGENTS.md`,
 `gazelle-itb-bridge-plan.md` and `DEVELOPING.md` (the interface now has its durable home in the capability
 `progress-events`, requirement *The interface a simulator implements*), and the private tutorial repository.
 
