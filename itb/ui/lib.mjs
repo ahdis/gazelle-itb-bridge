@@ -93,6 +93,14 @@ export async function terminal(page, command, output, { title = 'terminal', dela
   if (!VIDEO) return;
   const lines = output.split('\n').filter(l => /^\d+\. |^   [A-Za-z]/.test(l) && !/^   (eyJ|grant_type=)/.test(l))
     .map(l => l.length > 150 ? l.slice(0, 147) + '…' : l);
+  // A command may number kinds of steps rather than count them (iua-client.py repeats 3. to 5. for its second
+  // token): the replay counts the headings through, with a blank line before each.
+  let step = 0;
+  const shown = [];
+  for (const l of lines) {
+    if (/^\d+\. /.test(l)) { if (step) shown.push(''); shown.push(`${++step}. ` + l.replace(/^\d+\. /, '')); }
+    else shown.push(l);
+  }
   await page.evaluate(({ title, command }) => {
     const el = document.createElement('div');
     el.id = 'walkthrough-terminal';
@@ -104,7 +112,7 @@ export async function terminal(page, command, output, { title = 'terminal', dela
     document.body.appendChild(el);
     el.querySelector('pre').textContent = '$ ' + command + '\n';
   }, { title, command });
-  for (const line of lines) {
+  for (const line of shown) {
     await page.evaluate(line => {
       const pre = document.getElementById('walkthrough-terminal-body');
       const span = document.createElement('span');
