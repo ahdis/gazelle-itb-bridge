@@ -91,10 +91,18 @@ come as `inputMapping`.
 
 | Test case | Asked in the dialog (variable → simulation parameter) | Fixed or defaulted |
 |---|---|---|
-| `iuaAsHcpBasicToken` | `metadataUrl` → `metadata_url`; `selfTest` → `self_test` (BOOLEAN) | everything else is the simulator's default: `resource`, `client_id` `ch-iua-as-checks`, the realm as identity provider, `test-hcp` |
+| `iuaAsHcpBasicToken` | `metadataUrl` → `metadata_url`; `resource` → `resource`; `selfTest` → `self_test` (BOOLEAN) | everything else is the simulator's default: `client_id` `ch-iua-as-checks`, the realm as identity provider, `test-hcp` |
 | `iuaRsAcceptsValidTokens` | `baseUrl` → `base_url`; `issuerName` → `issuer_name`; `fixtureLoaded` → `fixture_loaded` (BOOLEAN) | `keyWaitSeconds` → `key_wait_seconds`, a variable not asked for, default `30` |
 | `oidcIdpCodeFlow` | `discoveryUrl`, `clientId`, `redirectUri`, `username`, `password`, `gln`, `selfTest` → the parameters of the same names in snake case | `login` is not sent: the simulator's default `form` |
 | `oidcRpCodeFlowPerson` | `clientId` → `client_id`; `redirectUri` → `redirect_uri`; `clientJwksUri` → `client_jwks_uri` | `username` not sent: `test-hcp` |
+
+**Found at apply (2026-12-01, verified live):** (C) refuses a setup of *HCP Basic Token* without `resource`
+(`400 Missing required parameter : resource`), although its sequence list shows a default for it: a required
+parameter's default is what a client offers, not what the simulator fills in. So `resource` is asked for in the
+dialog, with (C)'s listed default `http://127.0.0.1:8104/fhir`, which (A) accepts. A boolean variable's default is
+`false`, the simulator's own, not the reference system's `true`: a vendor who changes nothing must not get a
+self-test, which excuses deviations. A `request` with `required="true"` fails a session started over the REST API
+that gives no input for it, so no request is marked required.
 
 Parameter names, defaults and which are required: verified in the READMEs (*Client simulator*, *Parameters*;
 *Resource-server checker (D)*; *RP simulator (C)*, *Sequences*; *IdP simulator (B): Simulation Service*).

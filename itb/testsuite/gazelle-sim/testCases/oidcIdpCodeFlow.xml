@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="oidcIdpCodeFlow" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>ch-openid-connect identity provider: Authorization Code Flow</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Grades an identity provider with the ch-oidc RP simulator, sequence Authorization Code Flow: the simulator plays a relying party, logs a test user in twice through the identity provider's login form and grades discovery, the token exchange (private_key_jwt, PKCE) and UserInfo. Nobody acts during the run. Before the run, the simulator's two clients are registered at your identity provider with keys that the simulator's operator configures; no key passes through this test case. The password asked for is the one of a synthetic test user of a test realm, never a real person's: it is sent to the simulator, which types it into the login form. Succeeds when the simulator reports PASSED.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<variables>
+		<!-- the identity provider under test, by default the ch-oidc test realm and what it registers for the
+		     simulator's client -->
+		<var name="discoveryUrl" type="string"><value>http://127.0.0.1:8091/realms/ch-openid-connect/.well-known/openid-configuration</value></var>
+		<var name="clientId" type="string"><value>ch-oidc-test-client</value></var>
+		<var name="redirectUri" type="string"><value>http://127.0.0.1:8092/callback</value></var>
+		<!-- the test user the simulator logs in, and its GLN (without one the check of the GLN claim is skipped) -->
+		<var name="username" type="string"><value>test-hcp</value></var>
+		<var name="gln" type="string"><value>0200000000011</value></var>
+		<!-- the test user's password: no default, in no file; asked for as a secret or given as an input -->
+		<var name="password" type="string"/>
+		<!-- true only for the ch-oidc test realm: its recorded deviations are graded as warnings. Typed boolean, so
+		     that the adapter passes it on as a BOOLEAN simulation parameter -->
+		<var name="selfTest" type="boolean"><value>false</value></var>
+	</variables>
+	<steps>
+		<!-- over the REST API the values come as inputs of the start call, and nobody sees this dialog -->
+		<interact id="system" desc="Name the identity provider under test" inputTitle="Your identity provider">
+			<request desc="Discovery URL of your identity provider, as the simulator reaches it" default="$discoveryUrl">$discoveryUrl</request>
+			<request desc="client_id under which the simulator's relying party is registered" default="$clientId">$clientId</request>
+			<request desc="Its registered redirect URI" default="$redirectUri">$redirectUri</request>
+			<request desc="Test user the simulator logs in" default="$username">$username</request>
+			<!-- not shown while typed, and not part of the step's report -->
+			<request desc="Password of that test user (a synthetic user of a test realm only, never a real person's)" inputType="SECRET" report="false">$password</request>
+			<request desc="GLN of the test user (empty: the GLN check is skipped)" default="$gln">$gln</request>
+			<request desc="Is it the ch-oidc test realm (self-test)? For your own: false" inputType="SELECT_SINGLE" options="'false,true'" default="$selfTest">$selfTest</request>
+		</interact>
+
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+
+		<!-- login is not sent: the simulator's default, the form login -->
+		<send id="setup" stopOnError="true" desc="Set up Authorization Code Flow for the identity provider" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{OidcRpSimulator}</input>
+			<input name="sequenceId">'Authorization Code Flow'</input>
+			<input name="discovery_url">$discoveryUrl</input>
+			<input name="client_id">$clientId</input>
+			<input name="redirect_uri">$redirectUri</input>
+			<input name="username">$username</input>
+			<input name="password">$password</input>
+			<input name="gln">$gln</input>
+			<input name="self_test">$selfTest</input>
+		</send>
+		<!-- what the simulator will run and against what, for the session log -->
+		<log>$setup{instruction}</log>
+
+		<send id="resume" stopOnError="true" desc="Resume the simulation: the simulator logs the test user in" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{OidcRpSimulator}</input>
+			<input name="operation">'resume'</input>
+			<input name="simulationId">$setup{simulationId}</input>
+		</send>
+
+		<receive id="report" desc="Wait for the simulator's grading report" from="MaestroSUT" to="GazelleSimulator" txnId="t1"/>
+		<etxn txnId="t1"/>
+
+		<verify handler="StringValidator" desc="Check that the simulator reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+</testcase>

@@ -11,6 +11,7 @@
 #                         limit, stops the session and exits non-zero
 #   TIME_LIMIT=15         the script's limit, in seconds
 #   SKIP_IUA=1            do nothing and say so: the ch-iua simulator is private
+#   OIDC_REALM_URL        the ch-oidc realm, which must be in the default mode (env.sh, require_realm)
 #   IUA_AS_SIM_WORK       (B)'s work directory, for the reference client's public JWK Set (run-iua-person.sh)
 #   BRIDGE_INTERACTIONS_TOKEN, BRIDGE_MESSAGING_TOKEN   the tokens of a bridge that runs with them (env.sh)
 #   ITB_URL, GAZELLE_SIM_ADAPTER, ITB_ORG_KEY, ITB_SYSTEM, ITB_ACTOR: env.sh
@@ -28,6 +29,7 @@ CLIENT=ch-iua-reference-client
 require_adapter
 require_interactions
 require_simulator "ch-iua Authorization Server simulator (B)" "$IUA_AS_SIMULATOR_URL" "It is private; SKIP_IUA=1 leaves this run out."
+require_realm default
 [ -f "$WORK/$CLIENT-jwks.json" ] || { echo "No $WORK/$CLIENT-jwks.json: (B) writes it when it starts; set IUA_AS_SIM_WORK to its work directory." >&2; exit 2; }
 JWKS=$(python3 -c 'import json,sys; print(json.dumps(json.dumps(json.load(open(sys.argv[1])))))' "$WORK/$CLIENT-jwks.json")
 

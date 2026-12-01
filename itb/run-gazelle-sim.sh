@@ -9,7 +9,8 @@
 # adapter, and the simulators of the test cases that run; see README.md.
 #
 #   TEST_CASES="helloGazelle"   a subset
-#   SKIP_IUA=1                  leave out iuaHcpTokenSelfTest, which needs the ch-iua simulator
+#   SKIP_IUA=1                  leave out iuaHcpTokenSelfTest, which needs the ch-iua simulator and the ch-oidc
+#                               realm in the default mode (OIDC_REALM_URL, env.sh)
 #   EXPECT="name=RESULT"        override an expectation (to see the script fail)
 #   ITB_URL, GAZELLE_SIM_ADAPTER, ITB_ORG_KEY, ITB_SYSTEM, ITB_ACTOR: env.sh
 #
@@ -23,8 +24,11 @@ require_adapter
 for tc in $cases; do
   case "$tc" in
     helloGazelle*) require_simulator "Hello Gazelle simulator" "$HELLO_GAZELLE_URL" "See README.md, Hello Gazelle." ;;
-    iua*) [ -n "${SKIP_IUA:-}" ] || require_simulator "ch-iua Authorization Server simulator (B)" "$IUA_AS_SIMULATOR_URL" \
-            "It is private; SKIP_IUA=1 leaves its test cases out." ;;
+    iua*) if [ -z "${SKIP_IUA:-}" ]; then
+            require_simulator "ch-iua Authorization Server simulator (B)" "$IUA_AS_SIMULATOR_URL" \
+              "It is private; SKIP_IUA=1 leaves its test cases out."
+            require_realm default   # (B)'s reference client logs in at the ch-oidc realm
+          fi ;;
   esac
 done
 

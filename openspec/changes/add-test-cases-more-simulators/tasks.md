@@ -16,20 +16,20 @@ not push, run `itb/check-public.sh` before every commit.
 
 ## 1. Addresses and shared helpers
 
-- [ ] 1.1 `env.sh`: the four simulator variables and the reference values of D5, each with a comment saying what
+- [x] 1.1 `env.sh`: the four simulator variables and the reference values of D5, each with a comment saying what
   it is and which repository provides it; `deploy-suite.sh`: the four parameters with descriptions that tell (B)
   from (C), its header and its closing summary. Verify: `itb/deploy-suite.sh` against the running ITB prints
   eight parameter lines with 2xx, and a second run does too (requirement "Deploying the suite to an existing
   ITB", all five scenarios; the unknown specification with `ITB_SPECIFICATION=nope`).
-- [ ] 1.2 `env.sh`: `require_url`, `require_realm default|facade` and `itb_start_with` (D6, D7). Verify
+- [x] 1.2 `env.sh`: `require_url`, `require_realm default|facade` and `itb_start_with` (D6, D7). Verify
   `require_realm` live: `default` passes now, `facade` exits `2` naming both modes and the command, and with
   `OIDC_REALM_URL=http://127.0.0.1:8109/x` it exits `2` naming the address. Verify `itb_start_with` by starting
   `helloGazelle` through it if Hello Gazelle runs, else by printing the JSON it builds for a value with a quote
   and a `true`.
-- [ ] 1.3 `env.sh`: `expect_progress <session>`, moved from `run-iua-person.sh`, which calls it. Verify:
+- [x] 1.3 `env.sh`: `expect_progress <session>`, moved from `run-iua-person.sh`, which calls it. Verify:
   `EXPECT_PROGRESS=1 itb/run-iua-person.sh` prints the same lines as before the move (diff against a run of the
   previous commit, session ids and counts aside) and `itb/run-iua-person.sh` without it is unchanged.
-- [ ] 1.4 The realm check in `run-iua-person.sh`, `run-timeout.sh` and, for `iuaHcpTokenSelfTest`,
+- [x] 1.4 The realm check in `run-iua-person.sh`, `run-timeout.sh` and, for `iuaHcpTokenSelfTest`,
   `run-gazelle-sim.sh` (D6). Verify: each still passes in the default mode; with `OIDC_REALM_URL` pointed at
   nothing each exits `2` before a session, and with `SKIP_IUA=1` none checks the realm.
 
@@ -41,19 +41,20 @@ system if they do not run (design, *Services*, rows 8 to 12; build them first as
 simulated role and whether it lists `progress_url`, then run it once over the REST API with a hand-written start
 call and record the session's steps and items.
 
-- [ ] 2.1 `iuaAsHcpBasicToken.xml`. Verify: SUCCESS against (A) with `self_test` = `true`; the setup the
-  simulator received has exactly `metadata_url` and `self_test` (BOOLEAN) and, if declared, `progress_url`
+- [x] 2.1 `iuaAsHcpBasicToken.xml`. Verify: SUCCESS against (A) with `self_test` = `true`; the setup the
+  simulator received has exactly `metadata_url`, `resource` (required by (C), found at apply) and `self_test`
+  (BOOLEAN) and, if declared, `progress_url`
   (requirement "A test case asks for the system under test", first scenario).
-- [ ] 2.2 `iuaRsAcceptsValidTokens.xml`. Verify: SUCCESS against the reference Resource Server on 8105, tenant
+- [x] 2.2 `iuaRsAcceptsValidTokens.xml`. Verify: SUCCESS against the reference Resource Server on 8105, tenant
   `reference`, `fixture_loaded` = `true`; a second start while the first runs is not needed.
-- [ ] 2.3 `oidcIdpCodeFlow.xml`, the password's `request` with `inputType="SECRET"` and a description that says
+- [x] 2.3 `oidcIdpCodeFlow.xml`, the password's `request` with `inputType="SECRET"` and a description that says
   it is for a test realm's user only. Verify: SUCCESS against the realm with `self_test` = `true`, the password
   given in the environment of the one command.
-- [ ] 2.4 Where the password is afterwards (design, *Risks*): search ITB's session report and log
+- [x] 2.4 Where the password is afterwards (design, *Risks*): search ITB's session report and log
   (`POST /tests/status` with logs and reports), the bridge container's log (`docker logs`, read only) and its
   session volume for the value, and record where it was and was not found, without the value. Found in the
   bridge's output: stop and report; do not go on to 3.x for this test case.
-- [ ] 2.5 `TestSuiteTest`: the nine test cases; one simulator parameter per new test case; the simulation
+- [x] 2.5 `TestSuiteTest`: the nine test cases; one simulator parameter per new test case; the simulation
   parameters each new setup sends; no variable, request or input named `password` outside `oidcIdpCodeFlow`, and
   no default for it there; the five existing files unchanged (compare with `git show HEAD:<file>` once, by hand,
   and state it in the commit message). Verify: `mvn -Dtest=TestSuiteTest test` passes and fails when a new file's
@@ -61,28 +62,28 @@ call and record the session's steps and items.
 
 ## 3. The runs of the default part
 
-- [ ] 3.1 What ITB reports for a system that could not be graded: start `iuaAsHcpBasicToken` and
+- [x] 3.1 What ITB reports for a system that could not be graded: start `iuaAsHcpBasicToken` and
   `iuaRsAcceptsValidTokens` against `http://127.0.0.1:8109` (the second with `keyWaitSeconds` = `5`), through
   the bridge. Record the session's result, the first failed step and the items; this fixes the expectation of
   3.2 and 3.3 (design D4, an estimate until now). If the two simulators differ, each script states its own.
-- [ ] 3.2 `run-iua-as.sh` (requirement "The Authorization Server run"), header in the style of `run-mcsd.sh`.
+- [x] 3.2 `run-iua-as.sh` (requirement "The Authorization Server run"), header in the style of `run-mcsd.sh`.
   Verify: exit `0` with both runs as expected; `EXPECT="iuaAsHcpBasicToken=FAILURE"` makes it exit non-zero;
   with (A) stopped (only if this apply started it) it exits `2` naming `IUA_AS_METADATA_URL`; `SKIP_IUA=1` lists
   both as skipped.
-- [ ] 3.3 `run-iua-rs.sh` (requirement "The Resource Server run"). Verify as 3.2, with `IUA_RS_BASE_URL`.
-- [ ] 3.4 `run-oidc-idp.sh` (requirements "The identity provider run" and "No key and no vendor password passes
+- [x] 3.3 `run-iua-rs.sh` (requirement "The Resource Server run"). Verify as 3.2, with `IUA_RS_BASE_URL`.
+- [x] 3.4 `run-oidc-idp.sh` (requirements "The identity provider run" and "No key and no vendor password passes
   through the suite"). Verify: exit `0`; without `OIDC_TEST_PASSWORD` exit `2` naming it;
   `grep -rF` for the value over the script's captured output and `itb/out/` finds nothing; `SKIP_OIDC=1` lists
   it as skipped and needs no password.
-- [ ] 3.5 `EXPECT_PROGRESS=1` in the three scripts through `expect_progress`, after a session expected to
+- [x] 3.5 `EXPECT_PROGRESS=1` in the three scripts through `expect_progress`, after a session expected to
   succeed (requirement "The new runs can require progress"). Verify per simulator against 2.x's record: where
   `progress_url` is declared the script prints a count of at least one and exits `0`; where it is not, it exits
   non-zero with the message; record which is which, with the date.
-- [ ] 3.6 `run-net.sh`: `REALM` (default, `facade`, anything else refused), the realm check before the first
+- [x] 3.6 `run-net.sh`: `REALM` (default, `facade`, anything else refused), the realm check before the first
   script of the default part, the three new scripts after `run-timeout.sh`, `SKIP_OIDC` in its header
   (requirement "The net has a default part and a facade part"). Verify: `REALM=both` exits `2`;
   `SUMMARY_ONLY=1` still works on an old log.
-- [ ] 3.7 The default part through the bridge, twice: `itb/run-net.sh bridge` and `itb/run-net.sh bridge-2 bridge`,
+- [x] 3.7 The default part through the bridge, twice: `itb/run-net.sh bridge` and `itb/run-net.sh bridge-2 bridge`,
   with every service of the default part running (ask the driver for Hello Gazelle, the second Directory stub
   and anything this apply may not start). Verify: both exit `0`; `diff` of the two summaries prints nothing
   (scenario "The same summary twice"); the lines of the five scripts of before equal those of
@@ -99,10 +100,10 @@ call and record the session's steps and items.
 
 ## 4. The relying party's test case and the facade part
 
-- [ ] 4.1 `oidcRpCodeFlowPerson.xml` after `iuaHcpTokenPerson` (requirement "The relying party's test case keeps
+- [x] 4.1 `oidcRpCodeFlowPerson.xml` after `iuaHcpTokenPerson` (requirement "The relying party's test case keeps
   the three ways to run"), `timeoutSeconds` = `420`; `testSuite.xml`; `TestSuiteTest` (the three variables with
   their defaults, as `thePersonsTestCaseKeepsItsThreeWaysToRun`). Verify: `mvn -Dtest=TestSuiteTest test`.
-- [ ] 4.2 `run-oidc-rp.sh` (requirement "The relying party run") and its place in `run-net.sh`'s facade part.
+- [x] 4.2 `run-oidc-rp.sh` (requirement "The relying party run") and its place in `run-net.sh`'s facade part.
   Verify without the facade mode: in the default mode it exits `2` naming both modes; `SKIP_OIDC=1` lists the
   run as skipped.
 - [ ] 4.3 **With the driver:** ask for the realm in the facade mode, the IdP simulator and the stand-in relying

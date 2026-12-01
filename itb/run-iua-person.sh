@@ -32,8 +32,8 @@
 #   BRIDGE_INTERACTIONS_TOKEN, BRIDGE_MESSAGING_TOKEN   the tokens of a bridge that runs with them (env.sh)
 #   ITB_URL, GAZELLE_SIM_ADAPTER, ITB_ORG_KEY, ITB_SYSTEM, ITB_ACTOR: env.sh
 #
-# Needs: the ch-oidc test realm (8091) and (B) (8102), both from private repositories, the adapter, and ITB
-# set up. ITB's parameter GazelleSimAdapter must point at the adapter GAZELLE_SIM_ADAPTER names
+# Needs: the ch-oidc test realm (8091) in the default mode and (B) (8102), both from private repositories, the
+# adapter, and ITB set up. ITB's parameter GazelleSimAdapter must point at the adapter GAZELLE_SIM_ADAPTER names
 # (use-adapter.sh): the pending acknowledgement is at the adapter ITB called.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
@@ -52,6 +52,7 @@ require_adapter
 if [ "$FLAG" = delegateInteractions ]; then require_interactions; fi
 [ -f "$IUA/iua-client.py" ] || { echo "No iua-client.py in '$IUA': set CH_IUA_SIMULATOR to a checkout of ch-iua-simulator (private), or SKIP_IUA=1." >&2; exit 2; }
 require_simulator "ch-iua Authorization Server simulator (B)" "$IUA_AS_SIMULATOR_URL" "It is private; SKIP_IUA=1 leaves this run out."
+require_realm default
 [ -f "$WORK/$CLIENT-jwks.json" ] || { echo "No $WORK/$CLIENT-jwks.json: (B) writes it when it starts; set IUA_AS_SIM_WORK to its work directory." >&2; exit 2; }
 JWKS=$(python3 -c 'import json,sys; print(json.dumps(json.dumps(json.load(open(sys.argv[1])))))' "$WORK/$CLIENT-jwks.json")
 
@@ -146,16 +147,4 @@ echo "iua-client.py all: exit $client_exit (log $CLIENT_LOG)"
 itb_wait "$session" 120 || echo "the session has not ended after 120 s" >&2
 print_session "$LABEL" "$session" "$(expected_result iuaHcpTokenPerson SUCCESS)" || { echo "NOT as expected: $LABEL" >&2; exit 1; }
 
-if [ -n "${EXPECT_PROGRESS:-}" ]; then
-  # the entries a simulator's progress events became: "[<time>] <LEVEL> - [<label>] ..."; ITB's own never
-  # begin with a bracket after the level
-  itb_status "$session" | python3 -c '
-import sys, json, re
-sessions = json.load(sys.stdin).get("sessions") or [{}]
-entry = re.compile(r"^\[[^\]]*\]\s+[A-Z]+\s+-\s+(\[[^\]]+\] .*)$")
-found = [m.group(1) for line in "\n".join(sessions[0].get("logs", [])).split("\n") for m in [entry.match(line)] if m]
-print("progress entries in the session log: %d" % len(found))
-for line in found:
-    print("  progress: " + line[:200])
-sys.exit(0 if found else 1)' || { echo "NOT as expected: the session log has no progress entry (EXPECT_PROGRESS=1)" >&2; exit 1; }
-fi
+expect_progress "$session"

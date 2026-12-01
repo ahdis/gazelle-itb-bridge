@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="iuaRsAcceptsValidTokens" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>ch-iua Resource Server: Accepts Valid Tokens</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Grades a Resource Server with the ch-iua resource-server checker (D), sequence Accepts Valid Tokens: (D) plays an Authorization Client and its Authorization Server, publishes a fresh signing key, and sends ITI-67 searches with genuine access tokens that the Resource Server must accept (ITI-72, ITI-103). Nobody acts during the run. Before the run, choose an issuer name and configure your Resource Server to trust the issuer [the simulator's address]/iua/[issuer name]; the simulator's instruction, in the session log, names the issuer and its metadata URL. With the reference fixture loaded the documents returned are graded too. Succeeds when (D) reports PASSED.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<variables>
+		<!-- the Resource Server under test: its FHIR base URL, which is also every token's audience; by default the
+		     ch-iua reference Resource Server -->
+		<var name="baseUrl" type="string"><value>http://127.0.0.1:8105/fhir</value></var>
+		<!-- the tenant of (D) the Resource Server trusts, [a-z0-9-]{1,32}; the reference Resource Server trusts
+		     the tenant reference. One live session per issuer name -->
+		<var name="issuerName" type="string"><value>reference</value></var>
+		<!-- true when the Resource Server holds the reference fixture. Typed boolean, so that the adapter passes it
+		     on as a BOOLEAN simulation parameter -->
+		<var name="fixtureLoaded" type="boolean"><value>false</value></var>
+		<!-- how long (D) repeats a genuine probe while the Resource Server has not fetched the session's key
+		     (5 to 300 s); not asked for in the dialog -->
+		<var name="keyWaitSeconds" type="string"><value>30</value></var>
+	</variables>
+	<steps>
+		<!-- over the REST API the values come as inputs of the start call, and nobody sees this dialog -->
+		<interact id="system" desc="Name the Resource Server under test" inputTitle="Your Resource Server">
+			<request desc="FHIR base URL of your Resource Server, as the simulator reaches it" default="$baseUrl">$baseUrl</request>
+			<request desc="Issuer name: your Resource Server trusts the issuer [simulator]/iua/[issuer name]" default="$issuerName">$issuerName</request>
+			<request desc="Is the reference fixture loaded in your Resource Server?" inputType="SELECT_SINGLE" options="'false,true'" default="$fixtureLoaded">$fixtureLoaded</request>
+		</interact>
+
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+
+		<send id="setup" stopOnError="true" desc="Set up Accepts Valid Tokens for the Resource Server" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{IuaRsChecker}</input>
+			<input name="sequenceId">'Accepts Valid Tokens'</input>
+			<input name="base_url">$baseUrl</input>
+			<input name="issuer_name">$issuerName</input>
+			<input name="fixture_loaded">$fixtureLoaded</input>
+			<input name="key_wait_seconds">$keyWaitSeconds</input>
+		</send>
+		<!-- the issuer, its metadata URL and the session's key id, for the session log -->
+		<log>$setup{instruction}</log>
+
+		<send id="resume" stopOnError="true" desc="Resume the simulation: (D) sends its searches to the Resource Server" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{IuaRsChecker}</input>
+			<input name="operation">'resume'</input>
+			<input name="simulationId">$setup{simulationId}</input>
+		</send>
+
+		<receive id="report" desc="Wait for (D)'s grading report" from="MaestroSUT" to="GazelleSimulator" txnId="t1"/>
+		<etxn txnId="t1"/>
+
+		<verify handler="StringValidator" desc="Check that (D) reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+</testcase>

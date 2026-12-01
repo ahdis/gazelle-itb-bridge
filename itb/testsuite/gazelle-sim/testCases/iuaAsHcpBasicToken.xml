@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="iuaAsHcpBasicToken" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>ch-iua Authorization Server: HCP Basic Token</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Grades an Authorization Server with the ch-iua client simulator (C), sequence HCP Basic Token: (C) plays a primary system's Authorization Client, logs the test user in at the identity provider and requests a basic access token (ITI-71, ITI-103). Nobody acts during the run. Before the run, register (C) at your Authorization Server as its onboarding says (GET /onboarding at the simulator: its client_id, its JWK Set and the test users). Everything the dialog does not ask for is the simulator's default; the checks that need the user's GLN and groups are then skipped. Succeeds when (C) reports PASSED.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<variables>
+		<!-- the Authorization Server under test: its ITI-103 metadata URL, as the simulator reaches it; by default
+		     the ch-iua reference Authorization Server (A) -->
+		<var name="metadataUrl" type="string"><value>http://127.0.0.1:8101/.well-known/oauth-authorization-server</value></var>
+		<!-- the resource the token is requested for (ITI-71 resource, the token's audience): a Resource Server your
+		     Authorization Server knows. (C) requires it; the default is the one (A) accepts -->
+		<var name="resource" type="string"><value>http://127.0.0.1:8104/fhir</value></var>
+		<!-- true only for (A): (C) then fills in (A)'s values and grades the catalogue's recorded deviations as
+		     warnings. Typed boolean, so that the adapter passes it on as a BOOLEAN simulation parameter -->
+		<var name="selfTest" type="boolean"><value>false</value></var>
+	</variables>
+	<steps>
+		<!-- over the REST API the three values come as inputs of the start call, and nobody sees this dialog -->
+		<interact id="system" desc="Name the Authorization Server under test" inputTitle="Your Authorization Server">
+			<request desc="Metadata URL of your Authorization Server (ITI-103), as the simulator reaches it" default="$metadataUrl">$metadataUrl</request>
+			<request desc="Resource the access token is requested for (ITI-71 resource): the FHIR base URL of a Resource Server your Authorization Server issues tokens for" default="$resource">$resource</request>
+			<request desc="Is it the ch-iua reference Authorization Server (self-test)? For your own: false" inputType="SELECT_SINGLE" options="'false,true'" default="$selfTest">$selfTest</request>
+		</interact>
+
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+
+		<send id="setup" stopOnError="true" desc="Set up HCP Basic Token for the Authorization Server" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{IuaClientSimulator}</input>
+			<input name="sequenceId">'HCP Basic Token'</input>
+			<input name="metadata_url">$metadataUrl</input>
+			<input name="resource">$resource</input>
+			<input name="self_test">$selfTest</input>
+		</send>
+		<!-- what (C) will run and against what, for the session log -->
+		<log>$setup{instruction}</log>
+
+		<send id="resume" stopOnError="true" desc="Resume the simulation: (C) logs the test user in and requests the token" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{IuaClientSimulator}</input>
+			<input name="operation">'resume'</input>
+			<input name="simulationId">$setup{simulationId}</input>
+		</send>
+
+		<receive id="report" desc="Wait for (C)'s grading report" from="MaestroSUT" to="GazelleSimulator" txnId="t1"/>
+		<etxn txnId="t1"/>
+
+		<verify handler="StringValidator" desc="Check that (C) reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+</testcase>

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="oidcRpCodeFlowPerson" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata>
+		<gitb:name>ch-openid-connect relying party: Authorization Code Flow, run by a person</gitb:name>
+		<gitb:version>1.0</gitb:version>
+		<gitb:description>Grades a relying party with the ch-oidc IdP simulator, sequence Authorization Code Flow: the simulator registers the relying party as a client of its test realm and plays the identity provider in front of it; ITB shows the simulator's instruction (the discovery URL, the test user, the status page), the person acknowledges it and logs in at the relying party; the simulator grades the Authentication Request, the token request (private_key_jwt, PKCE) and UserInfo it recorded. Nothing has to be registered before the run, and only public keys are given (a JWKS URL). Succeeds when the simulator reports PASSED.</gitb:description>
+	</metadata>
+	<actors>
+		<gitb:actor id="MaestroSUT" role="SUT"/>
+		<gitb:actor id="GazelleSimulator" role="SIMULATED"/>
+	</actors>
+	<variables>
+		<!-- the relying party under test: the client_id it uses, its redirect URI(s), separated by spaces, and the
+		     URL of its public JWK Set as the realm's Keycloak reaches it (from Docker: not 127.0.0.1) -->
+		<var name="clientId" type="string"><value>ch-oidc-vendor-rp</value></var>
+		<var name="redirectUri" type="string"/>
+		<var name="clientJwksUri" type="string"/>
+		<!-- true when started over the REST API, which cannot acknowledge an interaction -->
+		<var name="skipInteractions" type="boolean"><value>false</value></var>
+		<!-- true when started over the REST API by someone who completes the acknowledgement through the
+		     adapter (GET/POST /interactions) -->
+		<var name="delegateInteractions" type="boolean"><value>false</value></var>
+		<!-- how long to wait for the acknowledgement, in milliseconds (10 minutes), in the dialog or at the adapter -->
+		<var name="acknowledgeTimeout" type="number"><value>600000</value></var>
+	</variables>
+	<steps>
+		<!-- over the REST API the values come as inputs of the start call, and nobody sees this dialog -->
+		<interact id="system" desc="Name the relying party under test" inputTitle="Your relying party">
+			<request desc="client_id your relying party uses" default="$clientId">$clientId</request>
+			<request desc="Its redirect URI (several: separated by spaces)" default="$redirectUri">$redirectUri</request>
+			<request desc="URL of its public JWK Set, as the simulator's realm reaches it" default="$clientJwksUri">$clientJwksUri</request>
+		</interact>
+
+		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+
+		<!-- the simulator sends its report at the latest 302 s after the resume: the adapter waits 420 s for it -->
+		<send id="setup" stopOnError="true" desc="Set up Authorization Code Flow for the relying party" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{OidcIdpSimulator}</input>
+			<input name="sequenceId">'Authorization Code Flow'</input>
+			<input name="timeoutSeconds">'420'</input>
+			<input name="client_id">$clientId</input>
+			<input name="redirect_uri">$redirectUri</input>
+			<input name="client_jwks_uri">$clientJwksUri</input>
+		</send>
+		<!-- in the session log too, for a run in which nobody sees the dialog -->
+		<log>$setup{instruction}</log>
+
+		<!--
+			The simulator records from the setup on, so the person may log in at the relying party before or
+			after closing this dialog; the run ends 300 s after the resume at the latest.
+			ITB's REST API cannot complete an interaction, so a run started over the API sets
+			skipInteractions=true, or delegateInteractions=true and completes it at the adapter.
+		-->
+		<interact id="acknowledge" desc="Log in at your relying party" inputTitle="Read the simulator's instructions, close this dialog, then log in at your relying party" skipped="$skipInteractions" handlerEnabled="$delegateInteractions" timeout="$acknowledgeTimeout" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST">
+			<!-- the instruction is long, so ITB shows it behind the view (magnifier) button -->
+			<instruct desc="The simulator's instructions (open them with the view button)" mimeType="text/plain">$setup{instruction}</instruct>
+			<!-- answered by the adapter only (completed=true); ITB keeps a handler output only if a request has its name -->
+			<request name="completed" desc="Completed through the adapter" included="$delegateInteractions"/>
+			<!-- delegated: the adapter holds the step until someone completes it at its /interactions -->
+			<handlerConfig>
+				<input name="interaction">'acknowledge'</input>
+				<input name="itbSession">$SESSION{sessionId}</input>
+				<input name="instruction">$setup{instruction}</input>
+			</handlerConfig>
+		</interact>
+		<!-- on a timeout ITB completes the step without an error and goes on: stop instead of resuming for nobody -->
+		<if desc="Stop if nobody acknowledged in time">
+			<cond>$delegateInteractions and not($acknowledge{completed} = 'true')</cond>
+			<then>
+				<log>"The acknowledgement timed out after " || $acknowledgeTimeout || " ms; the simulator is not resumed."</log>
+				<exit success="false"/>
+			</then>
+		</if>
+
+		<send id="resume" stopOnError="true" desc="Acknowledged: resume the simulation, the simulator waits for the login" from="GazelleSimulator" to="MaestroSUT" txnId="t1">
+			<input name="simulator">$DOMAIN{OidcIdpSimulator}</input>
+			<input name="operation">'resume'</input>
+			<input name="simulationId">$setup{simulationId}</input>
+		</send>
+
+		<receive id="report" desc="Wait for the simulator's grading report" from="MaestroSUT" to="GazelleSimulator" txnId="t1"/>
+		<etxn txnId="t1"/>
+
+		<verify handler="StringValidator" desc="Check that the simulator reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+</testcase>

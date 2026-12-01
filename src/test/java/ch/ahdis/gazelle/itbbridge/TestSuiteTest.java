@@ -47,8 +47,24 @@ class TestSuiteTest {
     /** The inputs of a send step that the bridge reads itself; every other input is a simulation parameter. */
     static final Set<String> CONTROL_INPUTS =
             Set.of("simulator", "operation", "sequenceId", "simulationId", "timeoutSeconds");
-    /** The one address in the suite: the default of the Directory under test, which is not ours to configure. */
-    static final String DIRECTORY_DEFAULT = "http://127.0.0.1:8649/fhir";
+    /**
+     * The only addresses in the suite: defaults of a system under test, which are not ours to configure. Each is the
+     * value of the reference system the acceptance net runs against; a vendor replaces it in the dialog.
+     */
+    static final Set<String> SYSTEM_UNDER_TEST_DEFAULTS = Set.of(
+            "http://127.0.0.1:8649/fhir",                                                        // mcsdDirectory
+            "http://127.0.0.1:8101/.well-known/oauth-authorization-server",                      // iuaAsHcpBasicToken
+            "http://127.0.0.1:8104/fhir",                                                        // its resource
+            "http://127.0.0.1:8105/fhir",                                                        // iuaRsAcceptsValidTokens
+            "http://127.0.0.1:8091/realms/ch-openid-connect/.well-known/openid-configuration",   // oidcIdpCodeFlow
+            "http://127.0.0.1:8092/callback");                                                   // its redirect URI
+    /** The test cases of add-test-cases-more-simulators, each with its simulator's domain parameter. */
+    static final Map<String, String> NEW_TEST_CASES = Map.of(
+            "iuaAsHcpBasicToken", "$DOMAIN{IuaClientSimulator}",
+            "iuaRsAcceptsValidTokens", "$DOMAIN{IuaRsChecker}",
+            "oidcIdpCodeFlow", "$DOMAIN{OidcRpSimulator}",
+            "oidcRpCodeFlowPerson", "$DOMAIN{OidcIdpSimulator}");
+    static final Set<String> RUN_ALONE = Set.of("iuaAsHcpBasicToken", "iuaRsAcceptsValidTokens", "oidcIdpCodeFlow");
 
     static Schema schema;
     static Document suite;
@@ -78,7 +94,7 @@ class TestSuiteTest {
 
     @Test
     void everyFileIsValidAgainstTheTdlSchema() throws IOException {
-        assertEquals(6, texts.size(), "the suite and five test cases: " + texts.keySet());
+        assertEquals(10, texts.size(), "the suite and nine test cases: " + texts.keySet());
         for (String file : texts.keySet()) {
             try {
                 schema.newValidator().validate(new StreamSource(Path.of(file).toFile()));
@@ -99,7 +115,8 @@ class TestSuiteTest {
         }
         assertEquals(new TreeSet<>(testCases.keySet()), listed);
         assertEquals(Set.of("helloGazelle", "helloGazelleUnknownSequence", "iuaHcpTokenSelfTest",
-                "iuaHcpTokenPerson", "mcsdDirectory"), listed);
+                "iuaHcpTokenPerson", "mcsdDirectory", "iuaAsHcpBasicToken", "iuaRsAcceptsValidTokens",
+                "oidcIdpCodeFlow", "oidcRpCodeFlowPerson"), listed);
         testCases.forEach((name, doc) ->
                 assertEquals(name, doc.getDocumentElement().getAttribute("id"), "the id is the file name"));
     }
@@ -135,7 +152,7 @@ class TestSuiteTest {
             Matcher matcher = url.matcher(text);
             while (matcher.find()) {
                 String found = matcher.group();
-                assertTrue(found.startsWith("http://www.gitb.com/") || found.equals(DIRECTORY_DEFAULT),
+                assertTrue(found.startsWith("http://www.gitb.com/") || SYSTEM_UNDER_TEST_DEFAULTS.contains(found),
                         file + " holds the address " + found);
             }
         });
@@ -197,10 +214,139 @@ class TestSuiteTest {
     }
 
     @Test
-    void thePersonsTestCaseKeepsItsThreeWaysToRun() {
-        Document doc = testCases.get("iuaHcpTokenPerson");
-        Map<String, Element> variables = new LinkedHashMap<>();
-        elements(doc, "var").forEach(e -> variables.put(e.getAttribute("name"), e));
+    void oneSimulatorParameterPerNewTestCase() {
+        NEW_TEST_CASES.forEach((name, simulator) -> {
+            Document doc = testCases.get(name);
+            assertNotNull(doc, name);
+            List<Element> sends = elements(doc, "send");
+            assertEquals(List.of("setup", "resume"), sends.stream().map(e -> e.getAttribute("id")).toList(), name);
+            for (Element send : sends) {
+                assertEquals(simulator, inputs(send).get("simulator"), name + " " + send.getAttribute("id"));
+            }
+        });
+        // no two test cases of the change share a simulator, and none uses a parameter of before
+        assertEquals(4, Set.copyOf(NEW_TEST_CASES.values()).size());
+    }
+
+    @Test
+    void eachNewSetupSendsItsSequenceAndExactlyItsParameters() {
+        assertSetup("iuaAsHcpBasicToken", "'HCP Basic Token'", Map.of(
+                "metadata_url", "$metadataUrl", "resource", "$resource", "self_test", "$selfTest"));
+        assertSetup("iuaRsAcceptsValidTokens", "'Accepts Valid Tokens'", Map.of(
+                "base_url", "$baseUrl", "issuer_name", "$issuerName", "fixture_loaded", "$fixtureLoaded",
+                "key_wait_seconds", "$keyWaitSeconds"));
+        assertSetup("oidcIdpCodeFlow", "'Authorization Code Flow'", Map.of(
+                "discovery_url", "$discoveryUrl", "client_id", "$clientId", "redirect_uri", "$redirectUri",
+                "username", "$username", "password", "$password", "gln", "$gln", "self_test", "$selfTest"));
+        assertSetup("oidcRpCodeFlowPerson", "'Authorization Code Flow'", Map.of(
+                "client_id", "$clientId", "redirect_uri", "$redirectUri", "client_jwks_uri", "$clientJwksUri"));
+        // a typed boolean reaches the simulator as a BOOLEAN parameter
+        for (String[] typed : new String[][] {{"iuaAsHcpBasicToken", "selfTest"},
+                {"iuaRsAcceptsValidTokens", "fixtureLoaded"}, {"oidcIdpCodeFlow", "selfTest"}}) {
+            assertEquals("boolean", variables(testCases.get(typed[0])).get(typed[1]).getAttribute("type"), typed[0]);
+        }
+        // the relying party's run may take the simulator's 302 s: the adapter waits 420 s; the others the default
+        assertEquals("'420'", inputs(step(testCases.get("oidcRpCodeFlowPerson"), "send", "setup")).get("timeoutSeconds"));
+        for (String name : RUN_ALONE) {
+            assertFalse(inputs(step(testCases.get(name), "send", "setup")).containsKey("timeoutSeconds"), name);
+        }
+    }
+
+    private static void assertSetup(String name, String sequence, Map<String, String> parameters) {
+        Map<String, String> inputs = inputs(step(testCases.get(name), "send", "setup"));
+        assertEquals(sequence, inputs.get("sequenceId"), name);
+        Map<String, String> sent = new LinkedHashMap<>(inputs);
+        sent.keySet().removeAll(CONTROL_INPUTS);
+        assertEquals(new java.util.TreeMap<>(parameters), new java.util.TreeMap<>(sent), name + " sends");
+    }
+
+    @Test
+    void eachNewTestCaseAsksForTheSystemUnderTestFirst() {
+        NEW_TEST_CASES.keySet().forEach(name -> {
+            Document doc = testCases.get(name);
+            List<String> order = stepOrder(doc);
+            assertEquals("interact:system", order.get(0), name + " begins with the dialog");
+            Map<String, Element> variables = variables(doc);
+            Set<String> asked = new TreeSet<>();
+            for (Element request : children(step(doc, "interact", "system"), "request")) {
+                String bound = request.getTextContent().trim();
+                assertTrue(bound.matches("\\$\\w+"), name + ": a request is bound to a variable, not " + bound);
+                assertNotNull(variables.get(bound.substring(1)), name + ": variable " + bound);
+                assertTrue(asked.add(bound), name + " asks twice for " + bound);
+            }
+            // what the setup sends is what the dialog asked for, and the test case's fixed values
+            Set<String> sent = new TreeSet<>(inputs(step(doc, "send", "setup")).values());
+            sent.removeIf(value -> !value.matches("\\$\\w+"));
+            Set<String> fixed = name.equals("iuaRsAcceptsValidTokens") ? Set.of("$keyWaitSeconds") : Set.of();
+            Set<String> expected = new TreeSet<>(asked);
+            expected.addAll(fixed);
+            assertEquals(expected, sent, name);
+        });
+    }
+
+    @Test
+    void theTestCasesThatRunAloneResumeWithoutAPerson() {
+        for (String name : RUN_ALONE) {
+            assertEquals(List.of("interact:system", "btxn:", "send:setup", "log:", "send:resume", "receive:report",
+                    "etxn:", "verify:"), stepOrder(testCases.get(name)), name);
+            Element verify = elements(testCases.get(name), "verify").get(0);
+            assertEquals("$report{result}", inputs(verify).get("actual"), name);
+            assertEquals("'PASSED'", inputs(verify).get("expected"), name);
+            assertEquals("$setup{instruction}", elements(testCases.get(name), "log").get(0).getTextContent().trim());
+        }
+    }
+
+    @Test
+    void noKeyAndOnlyTheTestUsersPasswordPassThroughTheSuite() {
+        Pattern secret = Pattern.compile("(?i)password|secret|private|\\bkey\\b|_key|Key\\b");
+        testCases.forEach((name, doc) -> {
+            List<String> names = new ArrayList<>();
+            elements(doc, "var").forEach(e -> names.add(e.getAttribute("name")));
+            elements(doc, "input").forEach(e -> names.add(e.getAttribute("name")));
+            for (Element request : elements(doc, "request")) {
+                names.add(request.getAttribute("name"));
+                names.add(request.getTextContent().trim());
+            }
+            for (String found : names) {
+                if (name.equals("oidcIdpCodeFlow") && (found.equals("password") || found.equals("$password"))) {
+                    continue;
+                }
+                // keyWaitSeconds is a number of seconds; clientJwks and clientJwksUri are public keys
+                if (found.equals("keyWaitSeconds") || found.equals("$keyWaitSeconds") || found.equals("key_wait_seconds")) {
+                    continue;
+                }
+                assertFalse(secret.matcher(found).find(), name + " names " + found);
+            }
+        });
+        Document doc = testCases.get("oidcIdpCodeFlow");
+        Element password = variables(doc).get("password");
+        assertNotNull(password);
+        assertTrue(elements(password, "value").isEmpty(), "the password has no default");
+        List<Element> requests = children(step(doc, "interact", "system"), "request").stream()
+                .filter(e -> e.getTextContent().trim().equals("$password")).toList();
+        assertEquals(1, requests.size());
+        assertEquals("SECRET", requests.get(0).getAttribute("inputType"));
+        assertFalse(requests.get(0).hasAttribute("default"), "nothing prefills the password");
+        assertEquals("false", requests.get(0).getAttribute("report"), "the password is not part of the step's report");
+        // and no other request of the suite is a secret
+        testCases.forEach((name, other) -> {
+            for (Element request : elements(other, "request")) {
+                if (request != requests.get(0)) {
+                    assertFalse("SECRET".equals(request.getAttribute("inputType")), name);
+                }
+            }
+        });
+    }
+
+    @Test
+    void thePersonsTestCasesKeepTheirThreeWaysToRun() {
+        for (String name : List.of("iuaHcpTokenPerson", "oidcRpCodeFlowPerson")) {
+            assertThreeWaysToRun(name, testCases.get(name));
+        }
+    }
+
+    private static void assertThreeWaysToRun(String name, Document doc) {
+        Map<String, Element> variables = variables(doc);
         assertVariable(variables, "skipInteractions", "boolean", "false");
         assertVariable(variables, "delegateInteractions", "boolean", "false");
         assertVariable(variables, "acknowledgeTimeout", "number", "600000");
@@ -215,25 +361,40 @@ class TestSuiteTest {
         assertEquals("$delegateInteractions", completed.getAttribute("included"));
 
         // nobody acknowledged: exit with failure, before the resume
-        List<String> order = new ArrayList<>();
-        NodeList steps = elements(doc, "steps").get(0).getChildNodes();
-        Element stop = null;
-        for (int i = 0; i < steps.getLength(); i++) {
-            if (steps.item(i) instanceof Element element) {
-                order.add(element.getLocalName() + ":" + element.getAttribute("id"));
-                if (element.getLocalName().equals("if")) {
-                    stop = element;
-                }
-            }
-        }
-        assertNotNull(stop, "the if after the acknowledgement");
-        assertTrue(order.indexOf("interact:acknowledge") < order.indexOf("if:")
-                && order.indexOf("if:") < order.indexOf("send:resume"), order.toString());
+        List<String> order = stepOrder(doc);
+        Element stop = children(elements(doc, "steps").get(0), "if").stream().findFirst().orElse(null);
+        assertNotNull(stop, name + ": the if after the acknowledgement");
+        assertTrue(order.indexOf("send:setup") < order.indexOf("interact:acknowledge")
+                && order.indexOf("interact:acknowledge") < order.indexOf("if:")
+                && order.indexOf("if:") < order.indexOf("send:resume"), name + " " + order);
         assertEquals("$delegateInteractions and not($acknowledge{completed} = 'true')",
                 elements(stop, "cond").get(0).getTextContent().trim());
         List<Element> exits = elements(stop, "exit");
         assertEquals(1, exits.size());
         assertEquals("false", exits.get(0).getAttribute("success"));
+    }
+
+    /** The direct children of the steps element, as "<kind>:<id>". */
+    private static List<String> stepOrder(Document doc) {
+        List<String> order = new ArrayList<>();
+        NodeList steps = elements(doc, "steps").get(0).getChildNodes();
+        for (int i = 0; i < steps.getLength(); i++) {
+            if (steps.item(i) instanceof Element element) {
+                order.add(element.getLocalName() + ":" + element.getAttribute("id"));
+            }
+        }
+        return order;
+    }
+
+    private static Map<String, Element> variables(Document doc) {
+        Map<String, Element> variables = new LinkedHashMap<>();
+        elements(doc, "var").forEach(e -> variables.put(e.getAttribute("name"), e));
+        return variables;
+    }
+
+    private static Element step(Document doc, String kind, String id) {
+        return elements(doc, kind).stream().filter(e -> e.getAttribute("id").equals(id)).findFirst()
+                .orElseThrow(() -> new AssertionError("no " + kind + " " + id));
     }
 
     private static void assertVariable(Map<String, Element> variables, String name, String type, String value) {

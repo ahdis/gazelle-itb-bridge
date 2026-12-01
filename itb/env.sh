@@ -25,6 +25,45 @@ GAZELLE_SIM_ADAPTER=${GAZELLE_SIM_ADAPTER%/}
 HELLO_GAZELLE_URL=${HELLO_GAZELLE_URL:-http://127.0.0.1:8081}
 IUA_AS_SIMULATOR_URL=${IUA_AS_SIMULATOR_URL:-http://127.0.0.1:8102}
 MCSD_SIMULATOR_URL=${MCSD_SIMULATOR_URL:-http://127.0.0.1:8648/mcsd-simulator}
+# ch-iua client simulator (C): plays an Authorization Client and grades an Authorization Server
+# (repository ch-iua-simulator, private, client-simulator/)
+IUA_CLIENT_SIMULATOR_URL=${IUA_CLIENT_SIMULATOR_URL:-http://127.0.0.1:8103}
+# ch-iua resource-server checker (D): mints tokens and grades a Resource Server
+# (ch-iua-simulator, resource-server-checker/)
+IUA_RS_CHECKER_URL=${IUA_RS_CHECKER_URL:-http://127.0.0.1:8104}
+# ch-oidc RP simulator: plays a relying party and grades an identity provider
+# (repository ch-oidc-simulator, private, rp-simulator/)
+OIDC_RP_SIMULATOR_URL=${OIDC_RP_SIMULATOR_URL:-http://127.0.0.1:8092}
+# ch-oidc IdP simulator: a facade in front of the test realm that grades a relying party
+# (ch-oidc-simulator, idp-simulator/); it needs the realm in the facade mode
+OIDC_IDP_SIMULATOR_URL=${OIDC_IDP_SIMULATOR_URL:-http://127.0.0.1:8093}
+for _v in IUA_CLIENT_SIMULATOR_URL IUA_RS_CHECKER_URL OIDC_RP_SIMULATOR_URL OIDC_IDP_SIMULATOR_URL; do
+  printf -v "$_v" '%s' "${!_v%/}"
+done
+unset _v
+
+# The reference systems under test of the new runs, and the realm whose mode they depend on. Not domain
+# parameters: the run scripts give them to the test cases as inputs and check that they answer.
+# The ch-oidc test realm (ch-oidc-simulator, realm/start.sh): the identity provider of the ch-iua simulators and
+# the system under test of run-oidc-idp.sh. Its mode is read from its discovery document (require_realm).
+OIDC_REALM_URL=${OIDC_REALM_URL:-http://127.0.0.1:8091/realms/ch-openid-connect}
+OIDC_REALM_URL=${OIDC_REALM_URL%/}
+# run-iua-as.sh: the metadata of the ch-iua reference Authorization Server (A) (ch-iua-simulator,
+# reference-as/start.sh --self-test), and whether (C) grades it as its own reference (self_test)
+IUA_AS_METADATA_URL=${IUA_AS_METADATA_URL:-http://127.0.0.1:8101/.well-known/oauth-authorization-server}
+IUA_AS_SELF_TEST=${IUA_AS_SELF_TEST:-true}
+# ... and the resource (C) requests the token for, which the Authorization Server must know; (A) accepts this one
+IUA_AS_RESOURCE=${IUA_AS_RESOURCE:-http://127.0.0.1:8104/fhir}
+# run-iua-rs.sh: the FHIR base URL of the ch-iua reference Resource Server (ch-iua-simulator,
+# reference-rs/start.sh), the checker's tenant it trusts, and whether it holds the reference fixture
+IUA_RS_BASE_URL=${IUA_RS_BASE_URL:-http://127.0.0.1:8105/fhir}
+IUA_RS_ISSUER_NAME=${IUA_RS_ISSUER_NAME:-reference}
+IUA_RS_FIXTURE_LOADED=${IUA_RS_FIXTURE_LOADED:-true}
+# run-oidc-rp.sh: the relying party under test, by default the stand-in relying party of ch-oidc-simulator
+# (IdpStandInLiveTest). The JWKS URL is as the realm's Keycloak, in Docker, reaches it.
+OIDC_RP_CLIENT_ID=${OIDC_RP_CLIENT_ID:-ch-oidc-vendor-rp}
+OIDC_RP_REDIRECT_URI=${OIDC_RP_REDIRECT_URI:-http://127.0.0.1:8094/callback}
+OIDC_RP_JWKS_URI=${OIDC_RP_JWKS_URI:-http://host.docker.internal:8094/jwks.json}
 
 # Run output: summaries, client logs, screenshots, the zipped suite. Ignored by git.
 ITB_OUT=${ITB_OUT:-$ITB_DIR/out}
@@ -112,6 +151,53 @@ require_simulator() {  # name  base-url  hint
   exit 2
 }
 
+# Stop unless something answers at this URL. Any HTTP answer counts: the check is that a system is there, not
+# that it is right.
+require_url() {  # what  url  hint
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$2" || true)
+  [ -n "$code" ] && [ "$code" != 000 ] && return 0
+  echo "No $1 at $2 (no answer). Nothing was started. $3" >&2
+  exit 2
+}
+
+# The mode of the ch-oidc test realm at OIDC_REALM_URL: "default" when the issuer of its discovery document is
+# the realm's own address, "facade" otherwise (the issuer is then the ch-oidc IdP simulator's). Prints the mode
+# and the issuer; prints nothing and returns 1 when the realm does not answer with a discovery document.
+realm_mode() {
+  curl -s --max-time 5 "$OIDC_REALM_URL/.well-known/openid-configuration" | python3 -c '
+import sys, json
+try:
+    issuer = json.load(sys.stdin)["issuer"]
+except Exception:
+    sys.exit(1)
+print("default" if issuer.rstrip("/") == sys.argv[1] else "facade", issuer)' "$OIDC_REALM_URL"
+}
+
+# Stop unless the realm is in the mode a script needs. The realm is a shared service and a switch restarts its
+# container, so no script switches it: the message names the command, in ch-oidc-simulator, for its operator.
+require_realm() {  # default|facade
+  local found issuer command
+  case "$1" in
+    default) command="realm/start.sh" ;;
+    facade)  command="realm/start.sh --facade" ;;
+    *) echo "require_realm: default or facade, not '$1'" >&2; exit 2 ;;
+  esac
+  read -r found issuer < <(realm_mode) || true
+  if [ -z "${found:-}" ]; then
+    echo "No ch-oidc realm at $OIDC_REALM_URL (no discovery document; OIDC_REALM_URL sets the address). Nothing was started." >&2
+    echo "$0 needs it in the $1 mode: $command, in ch-oidc-simulator (private)." >&2
+    exit 2
+  fi
+  [ "$found" = "$1" ] && return 0
+  cat >&2 <<MSG
+The ch-oidc realm at $OIDC_REALM_URL is in the $found mode (its issuer is $issuer), and $0 needs the $1 mode.
+Nothing was started. The realm's operator switches it with: $command, in ch-oidc-simulator. No script does:
+the realm is shared, and a switch restarts it.
+MSG
+  exit 2
+}
+
 # POST a JSON body (stdin) to ITB's REST API with the organisation's key; the answer on stdout.
 itb_post() {  # path
   curl -sS -X POST "$ITB_URL/api/rest$1" -H "ITB-API-KEY: $ITB_ORG_KEY" -H "Content-Type: application/json" -d @-
@@ -130,6 +216,38 @@ try:
     print(json.loads(text)["createdSessions"][0]["session"])
 except Exception:
     sys.exit("ITB did not start a session: " + text[:300])'
+}
+
+# The start call of one test case, as JSON on stdout, with its inputs given as name=value arguments. Built with
+# json.dumps, so that a URL or a password is never part of a shell string or of a here-document. The values true
+# and false become boolean inputs, every other value a string. name@VARIABLE instead of name=value takes the
+# value from that environment variable, which must be exported: a secret is then on no command line, where the
+# process list would show it.
+itb_start_json() {  # test-case  wait-ms (0: do not wait)  name=value | name@VARIABLE ...
+  python3 -c '
+import json, os, sys
+system, actor, test_case, wait = sys.argv[1:5]
+inputs = []
+for pair in sys.argv[5:]:
+    name, _, value = pair.partition("=")
+    if "@" in name:
+        name, _, variable = name.partition("@")
+        value = os.environ[variable]
+    entry = {"name": name, "value": value, "embeddingMethod": "STRING"}
+    if value in ("true", "false"):
+        entry["type"] = "boolean"
+    inputs.append({"input": entry})
+call = {"system": system, "actor": actor, "testCase": [test_case], "waitForCompletion": int(wait) > 0}
+if int(wait) > 0:
+    call["maximumWaitTime"] = int(wait)
+if inputs:
+    call["inputMapping"] = inputs
+print(json.dumps(call))' "$ITB_SYSTEM" "$ITB_ACTOR" "$@"
+}
+
+# Start one test case with inputs and print its session id.
+itb_start_with() {  # test-case  wait-ms  name=value | name@VARIABLE ...
+  itb_start_json "$@" | itb_start
 }
 
 # Wait until a session has ended (status has an endTime); 1 if it has not after the given seconds.
@@ -185,4 +303,21 @@ expected_result() {  # name  default
     [ "${pair%%=*}" = "$1" ] && { echo "${pair#*=}"; return; }
   done
   echo "$2"
+}
+
+# EXPECT_PROGRESS=1 (capability progress-events): count the entries of ITB's session log that a simulator's
+# progress events became, "[<time>] <LEVEL> - [<label>] ..."; ITB's own never begin with a bracket after the
+# level. Prints the count and the entries; exits non-zero when there is none, even if the test case ended as
+# expected. Without the variable it does nothing.
+expect_progress() {  # session
+  [ -n "${EXPECT_PROGRESS:-}" ] || return 0
+  itb_status "$1" | python3 -c '
+import sys, json, re
+sessions = json.load(sys.stdin).get("sessions") or [{}]
+entry = re.compile(r"^\[[^\]]*\]\s+[A-Z]+\s+-\s+(\[[^\]]+\] .*)$")
+found = [m.group(1) for line in "\n".join(sessions[0].get("logs", [])).split("\n") for m in [entry.match(line)] if m]
+print("progress entries in the session log: %d" % len(found))
+for line in found:
+    print("  progress: " + line[:200])
+sys.exit(0 if found else 1)' || { echo "NOT as expected: the session log has no progress entry (EXPECT_PROGRESS=1)" >&2; exit 1; }
 }

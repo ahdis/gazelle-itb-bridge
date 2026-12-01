@@ -20,4 +20,8 @@
 	<testcase id="iuaHcpTokenSelfTest"/>
 	<testcase id="iuaHcpTokenPerson"/>
 	<testcase id="mcsdDirectory"/>
+	<testcase id="iuaAsHcpBasicToken"/>
+	<testcase id="iuaRsAcceptsValidTokens"/>
+	<testcase id="oidcIdpCodeFlow"/>
+	<testcase id="oidcRpCodeFlowPerson"/>
 </testsuite>

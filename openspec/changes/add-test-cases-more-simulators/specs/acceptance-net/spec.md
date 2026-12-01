@@ -133,12 +133,18 @@ Each of the four new test cases SHALL begin with an `interact` step (`schema/git
 a start call can set with `inputMapping`. Its setup `send` SHALL pass exactly those values and the test case's
 fixed ones as inputs. A variable's default SHALL be the value of the reference system under test, or empty.
 
+#### Scenario: A boolean's default
+
+- **WHEN** a vendor starts a new test case and changes nothing in its dialog
+- **THEN** `self_test` and `fixture_loaded` are sent as `false`, the simulator's own default: a self-test, which
+  excuses the reference system's recorded deviations, is never the default
+
 #### Scenario: The Authorization Server's values
 
 - **WHEN** `iuaAsHcpBasicToken` is started
-- **THEN** it asks for the metadata URL of the Authorization Server and whether this is a self-test, and its setup
-  for the sequence `HCP Basic Token` carries `metadata_url` and `self_test` (a boolean) and no other simulation
-  parameter
+- **THEN** it asks for the metadata URL of the Authorization Server, the resource the token is requested for and
+  whether this is a self-test, and its setup for the sequence `HCP Basic Token` carries `metadata_url`, `resource`
+  and `self_test` (a boolean) and no other simulation parameter
 
 #### Scenario: The Resource Server's values
 
