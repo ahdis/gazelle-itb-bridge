@@ -265,6 +265,44 @@ export async function openTest(page, name) {
   await page.locator('button:has-text("Start")').waitFor();
 }
 
+/**
+ * Fill the fields of the open input dialog, each found by its label (a part of the request's description), and
+ * submit it unless submit is false. fields: [{ label, value, secret }]. A text field or a text area is filled, a
+ * selection is set to the option with that label. ITB 1.30.0 labels each field with <label for="input-<n>">.
+ *
+ * A secret is typed key by key: ITB's secret field is a text field that shows a bullet per character and builds
+ * the value from the keystrokes, so a value set at once would not arrive. The helper then reads the field and
+ * fails if it shows what was typed. It returns, per secret label, the type of field found.
+ */
+export async function fillDialog(page, fields, { submit = true } = {}) {
+  const dialog = page.locator('.modal-content').last();
+  await dialog.locator('label[for^="input-"]').first().waitFor({ timeout: 30000 });
+  const secrets = {};
+  for (const { label, value, secret = false } of fields) {
+    const found = dialog.locator('label[for^="input-"]').filter({ hasText: label }).first();
+    if (!(await found.count())) fail(`the dialog has no field labelled '${label}'`);
+    const field = dialog.locator(`[id="${await found.getAttribute('for')}"]`).first();
+    const tag = await field.evaluate(element => element.tagName.toLowerCase());
+    if (tag === 'select') {
+      await field.selectOption({ label: String(value) });
+    } else if (secret) {
+      const type = (await field.getAttribute('type')) || 'text';
+      await field.click();
+      await field.pressSequentially(String(value));
+      const shown = await field.inputValue();
+      if (type !== 'password' && (shown.includes(String(value)) || shown.length !== String(value).length)) {
+        fail(`the field '${label}' shows what is typed, or did not take it (a field of type ${type})`);
+      }
+      secrets[label] = type === 'password' ? 'password' : `${type}, shown as ${shown.length} bullets`;
+    } else {
+      await field.fill(String(value));
+    }
+  }
+  await page.waitForTimeout(500);
+  if (submit) await dialog.locator('.modal-footer button:has-text("Submit")').click();
+  return secrets;
+}
+
 /** Wait until the session has ended: its report can be downloaded. (Start stays disabled until Reset.) */
 export async function finished(page, seconds) {
   const report = page.locator('button:has-text("Download report")').first();

@@ -28,7 +28,7 @@
 		<interact id="system" desc="Name the Resource Server under test" inputTitle="Your Resource Server">
 			<request desc="FHIR base URL of your Resource Server, as the simulator reaches it" default="$baseUrl">$baseUrl</request>
 			<request desc="Issuer name: your Resource Server trusts the issuer [simulator]/iua/[issuer name]" default="$issuerName">$issuerName</request>
-			<request desc="Is the reference fixture loaded in your Resource Server?" inputType="SELECT_SINGLE" options="'false,true'" default="$fixtureLoaded">$fixtureLoaded</request>
+			<request desc="Is the reference fixture loaded in your Resource Server?" inputType="SELECT_SINGLE" options="false,true" default="$fixtureLoaded">$fixtureLoaded</request>
 		</interact>
 
 		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>

@@ -23,7 +23,7 @@
 // In itb/out/ui/: iua-*.png, iua-instruction.txt, iua-client.log (the client's log may hold tokens of the
 // test session; the directory is not tracked).
 import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption, reveal, reportDetails, terminal,
-  openLog, logLines, progressEntries, closeLog, ended, liveTerminal, VIDEO } from './lib.mjs';
+  openLog, logLines, progressEntries, closeLog, ended, liveTerminal, VIDEO, fillDialog } from './lib.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,10 +138,8 @@ try {
   await page.click('button:has-text("Start")');
 
   // the onboarding dialog: client_id and public JWK Set
-  await page.locator('.modal-content #input-0').waitFor();
-  await page.fill('#input-0', CLIENT);
-  await page.fill('#input-1', jwks);
-  await page.waitForTimeout(500);
+  await fillDialog(page, [{ label: 'client_id of your Authorization Client', value: CLIENT },
+    { label: 'Its public JWK Set', value: jwks }], { submit: false });
   await shot(page, 'iua-1-onboarding');
   await caption(page, 'Onboarding: the client_id and the public JWK Set of the client under test. ITB passes them to (B) when it sets up the simulation.', 5);
   await page.click('.modal-footer button:has-text("Submit")');

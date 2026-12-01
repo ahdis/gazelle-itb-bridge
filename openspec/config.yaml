@@ -23,7 +23,10 @@ context: |
   only, on 8160; ITB uses the bridge.
   Acceptance net instead of a catalogue check, in this repository since phase 3 (capability acceptance-net,
   itb/README.md): the test suite itb/testsuite/gazelle-sim/, itb/run-gazelle-sim.sh, run-mcsd.sh,
-  run-iua-person.sh (and SKIP=1), run-timeout.sh, all of them with run-net.sh <label>, and the ITB UI walkthrough
+  run-iua-person.sh (and SKIP=1), run-timeout.sh, and since add-test-cases-more-simulators run-iua-as.sh,
+  run-iua-rs.sh, run-oidc-idp.sh (OIDC_TEST_PASSWORD) and run-oidc-rp.sh; run-net.sh <label> runs one part: the
+  default part (all but run-oidc-rp.sh; the ch-oidc realm in the default mode) or, with REALM=facade, the facade
+  part (run-oidc-rp.sh; the realm in the facade mode). No script switches the realm. And the ITB UI walkthrough
   itb/ui/, against a running ITB 1.30.0 (itb/docker-compose.yml and setup-itb.sh for a fresh one,
   deploy-suite.sh for one that exists). Each script states its expected results and exits non-zero otherwise.
   The ITB domain parameter GazelleSimAdapter selects the adapter (itb/use-adapter.sh bridge | python | <url>); two
@@ -33,7 +36,9 @@ context: |
   Runtime: the bridge on 127.0.0.1:8161, ITB's default adapter; the Python adapter on 8160. ITB in Docker
   reaches the bridge at host.docker.internal:8161; simulators reach its callback at 127.0.0.1:8161. Simulators for
   the net: Hello Gazelle 8081, ch-iua (B) 8102 with the ch-oidc realm 8091 (both private; SKIP_IUA=1), mCSD 8648
-  with Directory stubs 8649 and 8659.
+  with Directory stubs 8649 and 8659; ch-iua (C) 8103 with its reference Authorization Server 8101, ch-iua (D)
+  8104 with its reference Resource Server 8105 (SKIP_IUA=1); ch-oidc RP simulator 8092 and, in the facade part,
+  IdP simulator 8093 with a relying party's JWKS on 8094 (SKIP_OIDC=1).
   Stack: JDK 25, Quarkus 3.31.4 (as ../ch-iua-simulator), one Maven module per capability once there are two.
 
 rules:

@@ -108,10 +108,26 @@ differs. With the bridge and the public Hello Gazelle simulator started:
 ```bash
 docker compose -f itb/docker-compose.yml up -d && itb/setup-itb.sh
 TEST_CASES=helloGazelle itb/run-gazelle-sim.sh       # ok  helloGazelle: SUCCESS, expected SUCCESS
-SKIP_IUA=1 itb/run-net.sh bridge                     # everything that needs no private simulator
+SKIP_IUA=1 SKIP_OIDC=1 itb/run-net.sh bridge         # everything that needs no private simulator
 ```
 
-Three test cases need the ch-iua simulator, which is not public; `SKIP_IUA=1` leaves them out. `itb/use-adapter.sh
+The suite's nine test cases:
+
+| Test case | Simulator | System under test | Who acts |
+|---|---|---|---|
+| `helloGazelle`, `helloGazelleUnknownSequence` | Hello Gazelle (public) | none | nobody |
+| `mcsdDirectory` | Gazelle mCSD (public) | an mCSD Directory | nobody |
+| `iuaHcpTokenSelfTest` | ch-iua (B) | (B)'s own reference client | nobody |
+| `iuaHcpTokenPerson` | ch-iua (B) | an Authorization Client | a person runs the client |
+| `iuaAsHcpBasicToken` | ch-iua client simulator (C) | an Authorization Server | nobody |
+| `iuaRsAcceptsValidTokens` | ch-iua resource-server checker (D) | a Resource Server | nobody |
+| `oidcIdpCodeFlow` | ch-oidc RP simulator | an identity provider | nobody (form login) |
+| `oidcRpCodeFlowPerson` | ch-oidc IdP simulator | a relying party | a person logs in at the relying party |
+
+The last four ask for the system under test in a dialog. The ch-iua and ch-oidc simulators are not public:
+`SKIP_IUA=1` and `SKIP_OIDC=1` leave their test cases out. The net runs in two parts, because the ch-oidc realm
+has two modes: `itb/run-net.sh <label>` for everything but `oidcRpCodeFlowPerson`, `REALM=facade itb/run-net.sh
+<label>` for that one. `itb/use-adapter.sh
 bridge | python | <url>` points ITB at an adapter, and `itb/run-net.sh` writes a summary per adapter to compare
 with `diff`. `itb/check-public.sh` is run before every commit.
 

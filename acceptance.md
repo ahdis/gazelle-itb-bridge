@@ -959,3 +959,241 @@ Run by the driver on this repository at `f5c58d3` plus the fix below, with ch-iu
   *Download*, so the dialog stayed open and the next click timed out. Fixed (the button named *Close*); the second
   run passed.
 - **5.8** 8081, 8659 and 8160 free again; (B), the realm, mCSD and its stub on 8649, ITB and the container running.
+
+## add-test-cases-more-simulators, 2026-12-01
+
+Four more simulators as ITB test cases (change `add-test-cases-more-simulators`,
+[design.md](openspec/changes/add-test-cases-more-simulators/design.md)). Times are local (UTC+1); ITB's own log is in
+UTC. Baseline next to each result: `itb/out/net-progress-bridge.txt` of 2026-12-01 (98 lines, five scripts). No
+password and no token is in this section. The realm's synthetic test password was given as `OIDC_TEST_PASSWORD` in
+the environment of single commands.
+
+**What is the driver's, and not ticked in `tasks.md`:** the facade part (tasks 4.3 to 4.5: the realm stayed in the
+default mode throughout), the UI walkthrough in a browser (5.1 to 5.4: no vendor password at apply),
+`EXPECT_PROGRESS=1` and 5.3 against simulators that declare `progress_url` (none of the four did), and the decision
+on the one difference between the adapters (3.8). The commands are [below](#driver-steps).
+
+### What ran
+
+| Service | Port | Started by | State afterwards |
+|---|---|---|---|
+| ITB 1.30.0, the bridge's container, ch-iua (B), the ch-oidc realm (default mode), mCSD, the Directory stub | 9000, 8161, 8102/8112, 8091, 8648, 8649 | not this apply | running as before; the container's start time is `2026-12-01T17:06:58Z` before and after |
+| ch-iua client simulator (C), build of 13 November, checksum `0x2531DD5C` | 8103 | this apply, 18:59, `java -jar client-simulator/target/quarkus-app/quarkus-run.jar` | stopped by PID 1349 |
+| ch-iua reference Authorization Server (A) | 8101 | this apply, `reference-as/start.sh --self-test` | stopped by PID 1364 |
+| ch-iua resource-server checker (D), build of 14 November | 8104 | this apply, the jar from the repository's root | stopped by PID 1365 |
+| ch-iua reference Resource Server | 8105 | this apply, `reference-rs/start.sh` | stopped by PID 1367 |
+| ch-oidc RP simulator | 8092 | this apply, the jar | stopped by PID 1369 |
+| Hello Gazelle | 8081 | this apply, the README's command | stopped by PID 7926 |
+| the second Directory stub (`--no-traceparent`) | 8659 | this apply | stopped by PID 7927 |
+| the Python reference adapter | 8160 | this apply, `gazelle-sim-adapter.py --port 8160` | stopped by PID 10365 |
+
+All simulators ran from the builds that were there; nothing was built in their repositories. Two things this apply
+did to shared services, both to be known:
+
+- **(A)'s documented start updates a client of the shared realm.** `reference-as/start.sh` runs
+  `realm-client.sh`, which answered `realm client ch-iua-reference-as updated` (Keycloak Admin API, no restart, no
+  mode change). The realm's issuer read `http://127.0.0.1:8091/realms/ch-openid-connect` before and after.
+- **A system property without a value blocked the shared system's sessions for about a minute** (task 6.1, about
+  19:18): see [System properties](#system-properties-task-61).
+
+### The sequences, read from the simulators (tasks 2.x)
+
+`GET <simulator>/simulation/v1/sequences`, 2026-12-01 19:00:
+
+| Simulator | Sequence | Parameters it lists | First simulated role | `progress_url` |
+|---|---|---|---|---|
+| (C), 19 sequences | *HCP Basic Token* | `metadata_url` (required), `self_test` (BOOLEAN), `resource` (required), `client_id`, `idp_issuer`, `idp_client_id`, `idp_redirect_uri`, `username`, `password`, `scope`, `gln`, `groups` | `ch-iua-authorization-client` | not declared |
+| (D), 5 sequences | *Accepts Valid Tokens* | `base_url`, `issuer_name`, `fixture_loaded` (BOOLEAN), `key_wait_seconds`, `self_test` (BOOLEAN), `self_test_defects` | `ch-iua-authorization-client` (then `ch-iua-authorization-server`) | not declared |
+| ch-oidc RP simulator, 3 sequences | *Authorization Code Flow* | `discovery_url`, `client_id`, `redirect_uri`, `username` (all required), `password`, `gln`, `self_test` (BOOLEAN), `login`, `hand_on_id_token` (BOOLEAN) | `ch-oidc-relying-party` | not declared |
+| ch-oidc IdP simulator | *Authorization Code Flow* | not read: it was not started (facade part) | not read | not read |
+
+Read again at 23:21: still not declared by any of the three; (B) declares it.
+
+**Finding, task 2.1:** (C) refuses a setup of *HCP Basic Token* without `resource`: `setup: HTTP 400 Missing required
+parameter : resource`, although its list shows a default for it. The design had it as a simulator default. The test
+case now asks for it (default `http://127.0.0.1:8104/fhir`, which (A) accepts); spec delta, design D3 and task 2.1
+say so. Two more things the first runs showed: a `request` with `required="true"` fails a REST session that gives
+no input for it (`Required request elements were found that were not provided with corresponding inputs`), so no
+request is marked required and the scripts give every asked value; and the booleans default to `false`, the
+simulators' own default, not to the reference systems' `true`.
+
+First runs over the REST API, each SUCCESS with five steps (the dialog, setup, resume, the report, the check):
+
+| Test case | Session | Report items |
+|---|---|---|
+| `iuaAsHcpBasicToken` (`self_test` true; (C) logged `RunRequest[sequence=HCP Basic Token, selfTest=true, …]`) | `48fea833-2a32-4348-8b64-b7b0c1db9fa1` | `ch-iua HCP Basic Token - PASSED - coverage 152: graded 25, SKIPPED 0, MANUAL 9, owned by other sequences 118`; `validation ch-iua-authorization-server@477fa9f: PASSED` |
+| `iuaRsAcceptsValidTokens` (8105, `reference`, fixture loaded) | `5ef117a8-a372-4f3e-bf81-9189008d4c48` | `ch-iua Accepts Valid Tokens - PASSED - coverage 52: graded 13, SKIPPED 0, MANUAL 11, owned by other sequences 28`; `validation ch-iua-resource-server@477fa9f: PASSED` |
+| `oidcIdpCodeFlow` (the realm, `self_test` true) | `f8ab4a6d-fe5b-4fa4-9a12-64ee475856e9` | `ch-openid-connect Authorization Code Flow - PASSED - coverage 61: graded 35, SKIPPED 0, MANUAL 7, owned by other sequences 19`; `validation ch-oidc-identity-provider@477fa9f: PASSED` |
+
+### Where the password is afterwards (task 2.4)
+
+`oidcIdpCodeFlow` was run once with a random marker as the password (session
+`59f46ea3-b849-4a34-af70-c85358c5bedc`; FAILURE, as a wrong password must), and the marker searched for:
+
+| Place | Found |
+|---|---|
+| ITB `POST /tests/status` with logs and reports (the dialog step's report has a date and a result only) | no |
+| the logs of `itb-srv` and `itb-ui` since the run | no |
+| the bridge container's log since the run (it logs the setup's URL and answer, not its parameters) | no |
+| the bridge's session store `/var/lib/gazelle-itb-bridge` (empty after the session; a session record holds no parameter) | no |
+| the RP simulator's log | no |
+| `itb/out/` and the output of `run-oidc-idp.sh` (a second marker run) | no |
+
+Not searched: ITB's database, ITB's PDF or XML report export, and what ITB's user interface shows of the dialog
+step (the request has `report="false"`; to be looked at with 5.2). The script gives the password to the start call
+through the environment (`password@OIDC_TEST_PASSWORD`), so it is on no command line.
+
+### What ITB reports when a system could not be graded (task 3.1)
+
+Through the bridge, against `http://127.0.0.1:8109`, the same for both simulators: the session is **FAILURE**; the
+dialog, setup and resume are SUCCESS; the report step is **UNDEFINED** with three items (the transaction
+`… - UNDEFINED - coverage …` as WARNING, the validation FAILED as ERROR, `unexpected error: {"name":"NotGraded",…}`
+as ERROR); the first failed step is the check, *Check that (C) reported PASSED* or *Check that (D) reported
+PASSED*. Sessions `bc50eaea-c9c3-4b61-a0aa-c1a86d46eb5d` and `6784208d-47bd-4cb2-97a5-0ea662adb90e`. The scripts
+expect exactly that.
+
+### The scripts (tasks 3.2 to 3.6)
+
+| Command | Exit | |
+|---|---|---|
+| `itb/run-iua-as.sh`, `itb/run-iua-rs.sh`, `OIDC_TEST_PASSWORD=… itb/run-oidc-idp.sh` | 0 | each result as expected |
+| `EXPECT="iuaAsHcpBasicToken=FAILURE" NEGATIVE=0 itb/run-iua-as.sh`, the same for `run-iua-rs.sh` | 1 | `!!  … SUCCESS, expected FAILURE` |
+| `itb/run-iua-as.sh` with (A) stopped, and with `IUA_AS_METADATA_URL` on 8109 | 2 | names the address and `IUA_AS_METADATA_URL` |
+| `IUA_RS_BASE_URL=http://127.0.0.1:8109/fhir itb/run-iua-rs.sh` | 2 | names the address and `IUA_RS_BASE_URL` |
+| `IUA_RS_CHECKER_URL=http://127.0.0.1:9104 itb/deploy-suite.sh`, then `itb/run-iua-rs.sh` with it | 0, 2 | `IuaRsChecker` was `…:9104`; the script checked that address; deployed with the default again |
+| `itb/run-oidc-idp.sh` without `OIDC_TEST_PASSWORD` | 2 | names the variable |
+| `itb/run-oidc-rp.sh` (the realm in the default mode) | 2 | `… is in the default mode … needs the facade mode`, with the command |
+| `SKIP_IUA=1` / `SKIP_OIDC=1` on each new script | 0 | one `skipped` line per run |
+| each of `run-iua-person.sh`, `run-timeout.sh`, `TEST_CASES=iuaHcpTokenSelfTest run-gazelle-sim.sh` with `OIDC_REALM_URL` on 8109 | 2 | names the realm's address; with `SKIP_IUA=1` none checks the realm |
+| `EXPECT_PROGRESS=1` on `run-iua-as.sh`, `run-iua-rs.sh`, `run-oidc-idp.sh` | 1 | SUCCESS, then `progress entries in the session log: 0` and the message: none of the three simulators declares `progress_url` on 2026-12-01 |
+| `EXPECT_PROGRESS=1 itb/run-iua-person.sh`, before and after `expect_progress` moved to `env.sh` | 0, 0 | the same 36 lines, ids and times aside; without the variable the same 26 |
+| `REALM=both itb/run-net.sh x` | 2 | nothing ran |
+| `SUMMARY_ONLY=1 itb/run-net.sh progress-bridge` | 0 | the summary of the old log is unchanged |
+| `SKIP_IUA=1 SKIP_OIDC=1 itb/run-net.sh skipboth` | 0 | nine `skipped` lines, the Hello Gazelle and mCSD runs ran |
+| `itb/deploy-suite.sh`, twice | 0 | eight parameter lines with 2xx each time; `ITB_SPECIFICATION=nope`: exit 1, nothing set |
+
+### The default part through the bridge, twice, and through Python (tasks 3.7, 3.8)
+
+| Run | When | Exit | Summary |
+|---|---|---|---|
+| `itb/run-net.sh bridge` | 19:10 | 0 | 143 lines |
+| `itb/run-net.sh bridge-2 bridge` | 19:12 | 0 | identical to the first: `diff` prints nothing |
+| `itb/run-net.sh python` | 19:15 | 0 | 141 of 143 lines identical |
+| `itb/run-net.sh bridge`, `itb/run-net.sh python` again at the end (after the `options` attribute of the dialogs was corrected) | 23:25, 23:27 | 0, 0 | the bridge's identical to 19:10; the same two lines differ |
+
+The first 97 lines of the bridge's summary, the five scripts of before, are those of
+`itb/out/net-progress-bridge.txt`. No line of a new run carries a port, key id or other value of the run.
+
+**The two adapters differ in two lines, both the same item** (lines 114 and 132, the `unexpected error` of the two
+"nothing listens" runs):
+
+```
+bridge:  ERROR   unexpected error: {"name":"NotGraded","message":"not graded: …
+python:  ERROR   unexpected error: {"name": "NotGraded", "message": "not graded: …
+```
+
+The bridge serialises the error without spaces, the Python adapter with `json.dumps`' separators; both cut after
+300 characters. No earlier run of the net had an unexpected error in a report (Hello Gazelle's unknown sequence
+fails at setup), so this difference is older than this change and was found by it. `simulation-messaging` only
+requires that the item starts with `unexpected error:` and carries the error, which both do. Nothing was changed
+for it: not `src/main` (out of this change's scope), not the Python adapter, not the summary filter (task 3.7:
+never for a result). **Task 3.8 is open.** The choices: make the bridge write the JSON as the reference does (one
+line in `ReportMapper`, a change of its own), or name the difference as deliberate in `itb/README.md`.
+
+After each `python` run `itb/use-adapter.sh bridge` answered `GazelleSimAdapter = http://host.docker.internal:8161`.
+
+### The facade part (tasks 4.1 to 4.5)
+
+`oidcRpCodeFlowPerson` is in the suite and deployed, and `TestSuiteTest` checks it (its three ways to run, its
+three parameters, `timeoutSeconds` 420). `run-oidc-rp.sh` was run in the default mode (exit 2) and with
+`SKIP_OIDC=1`. **Nothing of it ran against the IdP simulator:** the realm's mode is the driver's to switch, so
+4.3 is open, with it D6's inference that the discovery on 8091 names the facade's issuer, the sequence's
+parameters and first simulated role, and the comparison of the two adapters for this part. 4.5's text is in
+`itb/README.md`, marked as not run.
+
+### The walkthrough's third part (tasks 5.1 to 5.4)
+
+`itb/ui/alone.mjs` and `fillDialog` in `lib.mjs` are written against the dialog markup of ITB 1.30.0, read from
+its public bundle (`/assets/build/main.js`): each request is a `label[for="input-<n>"]` with its field; a
+`SELECT_SINGLE` is a `select`; a `SECRET` is **a text field that shows a bullet per character** and builds its
+value from the keystrokes, not a field of type `password`. So the helper types a secret key by key and fails if
+the field shows it, and task 5.2's "type is `password`" will not hold as written. `iua-person.mjs` uses the helper
+for its onboarding dialog. What ran: `node --check` on the three files; `node itb/ui/alone.mjs mcsdDirectory`
+(exit 2, usage), `… oidcIdpCodeFlow` without `OIDC_TEST_PASSWORD` (exit 2), `… iuaAsHcpBasicToken` without
+`ITB_VENDOR_PASSWORD` (exit 2); no file was written. **No browser run**: no vendor password at apply. Open with
+it: whether a value chosen in a `SELECT_SINGLE` reaches a `boolean` variable as a boolean (over the REST API the
+inputs are typed), and whether the dialog's defaults show.
+
+### System properties (task 6.1)
+
+On the running ITB, with a throwaway suite `zzPropertyProbe` (one test case that logs `$SYSTEM{zzProbeAddress}`)
+and a property created with `PUT /api/rest/configure/system` (`inTests: true`, `required: false`):
+
+- **(a) No value:** ITB refuses to start a session, `513 Missing required system parameter [zzProbeAddress]`, also
+  with `required: false` sent on create and on update, and **for every test case of the system**, not only for the
+  one that reads the property: `helloGazelle` was refused too. A test case never sees an empty property over the
+  REST API.
+- **(b) Precedence:** an input of the start call with the property's name changes nothing. A test case can give
+  an input precedence itself: `assign` the variable, and `$SYSTEM{…}` only if the variable is empty. Run with a
+  value set: no input gives the property's value, an input gives the input.
+- **(c) Secrets:** the REST API's `SystemPropertyInfo` has no kind, so a secret property cannot be created with
+  it; that needs the administrator's user interface. Not examined.
+
+**Recommendation: keep the dialogs.** A property is defined for the whole community, and one without a value stops
+every session of a system, so each property a simulator needs would have to be given a value for every system
+before any test case runs. The pattern of (b) would let a later change offer "set once, override per run", after
+(c) has been looked at in the user interface.
+
+**What went wrong on the way:** the first attempt defined the property for the community without a value. For
+about a minute (about 19:18) every session start of the shared system `gzl-system` was refused with 513; a session
+someone else started in that minute failed at once. The property was deleted, and `helloGazelle` ran again. The
+second attempt used a system of its own (`zz-probe-system`) and gave `gzl-system` a value in the same call.
+Afterwards: the suite undeployed, the property deleted, the statement and the system deleted;
+`GET /organisation/gzl-org/systems` lists `gzl-system` only, and the deploy of `gazelleSim` that followed answered
+with the nine test cases. (`GET /specification/gzl-spec` does not list test cases, so that check of the task was
+made on the deploy's answer.)
+
+### Tests without ITB
+
+`mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install`: 427 tests, 0 failures, 0 skipped
+(422 before; `TestSuiteTest` has 11, five of them new: one simulator parameter per new test case, the parameters
+each setup sends, the dialog first, the three that run alone, no key and only the one password). With the
+simulator of `iuaRsAcceptsValidTokens` changed to an address, two of them fail. The five test case files of before
+are unchanged (`git diff HEAD`). `openspec validate add-test-cases-more-simulators --strict` and
+`itb/check-public.sh` pass.
+
+### The state everything was left in
+
+- `GazelleSimAdapter`: `http://host.docker.internal:8161`; `iuaHcpTokenSelfTest` ran through the container
+  afterwards, SUCCESS (`f899305b-0f68-46cd-a790-f439a49b119b`).
+- ITB's specification `gzl-spec` has the nine test cases and eight domain parameters with their defaults.
+- Listening as before: 9000, 8161, 8091 (default mode), 8102/8112, 8648, 8649. Free again: 8081, 8092, 8101, 8103,
+  8104, 8105, 8160, 8659.
+- The change is not archived, and nothing was pushed.
+
+### Driver steps
+
+```bash
+# 3.8: decide on the unexpected-error item (above); then the default part, with everything of it running
+OIDC_TEST_PASSWORD=... itb/run-net.sh bridge && OIDC_TEST_PASSWORD=... itb/run-net.sh python
+diff itb/out/net-bridge.txt itb/out/net-python.txt; itb/use-adapter.sh bridge
+
+# 4.3: the realm in the facade mode, the IdP simulator, the stand-in with defects=NONE,NONE (itb/README.md)
+curl -s http://127.0.0.1:8091/realms/ch-openid-connect/.well-known/openid-configuration   # the issuer: the facade's?
+curl -s http://127.0.0.1:8093/simulation/v1/sequences                                     # parameters, role, progress_url
+REALM=facade itb/run-net.sh bridge-facade bridge && REALM=facade itb/run-net.sh python-facade python
+diff itb/out/net-bridge-facade.txt itb/out/net-python-facade.txt
+itb/run-iua-as.sh                      # exit 2 in this mode
+itb/use-adapter.sh bridge              # then the realm back to the default mode
+
+# 5.1 to 5.3: the walkthrough, with the default part's services
+ITB_VENDOR_PASSWORD=... node itb/ui/iua-person.mjs
+ITB_VENDOR_PASSWORD=... node itb/ui/alone.mjs iuaAsHcpBasicToken
+ITB_VENDOR_PASSWORD=... node itb/ui/alone.mjs iuaRsAcceptsValidTokens
+ITB_VENDOR_PASSWORD=... OIDC_TEST_PASSWORD=... node itb/ui/alone.mjs oidcIdpCodeFlow
+grep -rF "<the password>" itb/out/ui/      # nothing
+
+# after the simulators' own progress changes: per script and per test case
+EXPECT_PROGRESS=1 itb/run-iua-as.sh; EXPECT_PROGRESS=1 itb/run-iua-rs.sh; EXPECT_PROGRESS=1 OIDC_TEST_PASSWORD=... itb/run-oidc-idp.sh
+ITB_UI_PROGRESS=1 ITB_VENDOR_PASSWORD=... node itb/ui/alone.mjs iuaAsHcpBasicToken
+```

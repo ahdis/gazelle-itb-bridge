@@ -92,7 +92,8 @@ call and record the session's steps and items.
 - [ ] 3.8 The default part through the Python reference adapter (ask the driver to start it on 8160):
   `itb/run-net.sh python`, then `diff itb/out/net-bridge.txt itb/out/net-python.txt`. Verify: exit `0` and an
   empty diff; `itb/use-adapter.sh bridge` afterwards, and say so.
-- [ ] 3.9 `itb/README.md`: *What runs where* and *The simulators* (a section *ch-iua client simulator and
+  **Open after the apply (2026-12-01): ran, exit 0, but two summary lines differ, the text of an unexpected-error item (acceptance.md). A decision for the driver; nothing was filtered or changed.**
+- [x] 3.9 `itb/README.md`: *What runs where* and *The simulators* (a section *ch-iua client simulator and
   checker (private)* and one *ch-oidc (private)*, each with what a run expects and what a vendor does before a
   run, D3), *The runs* (the three scripts, their variables, `SKIP_OIDC`), *Two adapters* (the two parts), the
   note that the simulators' instructions are in the session log. Verify: every command in the new text was run
@@ -113,46 +114,52 @@ call and record the session's steps and items.
   `REALM=facade itb/run-net.sh python-facade python`. Verify: both exit `0`, the diff of the two summaries is
   empty, `itb/run-iua-as.sh` exits `2` in this mode. Tell the driver when the realm can go back, and set
   `GazelleSimAdapter` to the bridge.
-- [ ] 4.4 If the driver cannot provide the facade mode in this apply: leave 4.3 open, say so in `acceptance.md`
+  **Driver step: the realm's mode is switched by the driver only. Not run at apply.**
+- [x] 4.4 If the driver cannot provide the facade mode in this apply: leave 4.3 open, say so in `acceptance.md`
   and in the final report, and keep 4.1 and 4.2 (the test case stays in the suite, checked by `TestSuiteTest`
   and by the wrong-mode exit only).
 - [ ] 4.5 `itb/README.md`: the facade part, its three services and their order, the stand-in's `defects` list
   and why two entries, the relying party variables, putting the realm back. Verify: the commands are those that
   were run in 4.3.
+  **Driver step: the text is written and marked as not run; its commands are to be run with 4.3.**
 
 ## 5. The walkthrough's third part
 
 - [ ] 5.1 `lib.mjs`: a helper that fills the fields of the open dialog by their labels (text, checkbox or
   switch, secret) and submits it; `iua-person.mjs` uses it for its onboarding dialog. Verify:
   `node itb/ui/iua-person.mjs` still ends with SUCCESS.
+  **Driver step for the verification: written, syntax-checked; no vendor password at apply.**
 - [ ] 5.2 `itb/ui/alone.mjs <test case>` (requirement "The walkthrough has a third part for test cases that run
   alone"): the values of the matching run script from the same variables, screenshots `<test case>-*.png`,
   `ITB_UI_PROGRESS=1` as in `iua-person.mjs`. Verify: one run per test case ends with SUCCESS and exit `0`; an
   unknown name exits `2` before a browser opens; the password field's `type` is `password`, and no file in
   `itb/out/ui/` contains the value (`grep -rF`).
+  **Driver step for the verification: written; the three exits with 2 were run. ITB 1.30.0's secret field is a masked text field, not type password (acceptance.md).**
 - [ ] 5.3 `ITB_UI_PROGRESS=1 node itb/ui/alone.mjs <test case>` for each simulator that declares `progress_url`
   (3.5's record). Verify: entries appear in the open log before the session ends; for one that does not
   declare it, the script exits non-zero and says so.
+  **Driver step, after the simulators' own progress changes.**
 - [ ] 5.4 `itb/README.md`, *The UI walkthrough*: the third part, its variables, and that the fourth part
   (a person at a relying party) is not there yet. Verify: the commands were run as written.
+  **Driver step for the verification: the text is written and says that the part was not run in a browser.**
 
 ## 6. System properties, the record, and the final checks
 
-- [ ] 6.1 Examine ITB system properties on the running ITB (design D3, no change to the suite): with a
+- [x] 6.1 Examine ITB system properties on the running ITB (design D3, no change to the suite): with a
   throwaway test case in a throwaway test suite of its own id, and one property created with
   `PUT /api/rest/configure/system`, find out (a) what `$SYSTEM{…}` gives when the property has no value,
   (b) whether a start call's input can take precedence, (c) how a secret property reaches a `send`. Undeploy
   the throwaway suite and delete the property afterwards. Record the three answers and a recommendation in
   `acceptance.md`; verify that `GET /api/rest/specification/gzl-spec` lists the nine test cases and nothing
   else afterwards.
-- [ ] 6.2 `acceptance.md`, a section for this change: the services that ran and who started them, 2.x's
+- [x] 6.2 `acceptance.md`, a section for this change: the services that ran and who started them, 2.x's
   records, 3.1's finding, the two default runs and the Python comparison, the facade part (or that it is
   open), progress per simulator with the date, the walkthrough, 2.4 and 6.1, and what was not run. Baseline
   next to each: `itb/out/net-progress-bridge.txt` of 2026-12-01.
-- [ ] 6.3 `README.md` (*Testing against ITB*: the nine test cases in one table), `openspec/config.yaml`
+- [x] 6.3 `README.md` (*Testing against ITB*: the nine test cases in one table), `openspec/config.yaml`
   (the context's lines on the net: the new scripts, `REALM`, `SKIP_OIDC`, the simulators' ports).
   Verify: `openspec validate add-test-cases-more-simulators --strict` and `itb/check-public.sh` pass.
-- [ ] 6.4 The whole build and the state left behind: `mvn -B -Dquarkus.container-image.build=false
+- [x] 6.4 The whole build and the state left behind: `mvn -B -Dquarkus.container-image.build=false
   -Dmaven.javadoc.skip=true install` passes (the 219 tests of before plus those of 2.5 and 4.1);
   `git status` shows no run output; every service this apply started is stopped, by PID, and listed in the
   final report with the ones left running because someone else started them; the container on 8161 has its

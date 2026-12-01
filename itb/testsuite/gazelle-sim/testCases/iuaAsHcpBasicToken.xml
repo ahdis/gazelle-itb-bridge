@@ -25,7 +25,7 @@
 		<interact id="system" desc="Name the Authorization Server under test" inputTitle="Your Authorization Server">
 			<request desc="Metadata URL of your Authorization Server (ITI-103), as the simulator reaches it" default="$metadataUrl">$metadataUrl</request>
 			<request desc="Resource the access token is requested for (ITI-71 resource): the FHIR base URL of a Resource Server your Authorization Server issues tokens for" default="$resource">$resource</request>
-			<request desc="Is it the ch-iua reference Authorization Server (self-test)? For your own: false" inputType="SELECT_SINGLE" options="'false,true'" default="$selfTest">$selfTest</request>
+			<request desc="Is it the ch-iua reference Authorization Server (self-test)? For your own: false" inputType="SELECT_SINGLE" options="false,true" default="$selfTest">$selfTest</request>
 		</interact>
 
 		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>

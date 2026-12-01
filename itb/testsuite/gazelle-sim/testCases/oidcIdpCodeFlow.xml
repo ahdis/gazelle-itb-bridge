@@ -34,7 +34,7 @@
 			<!-- not shown while typed, and not part of the step's report -->
 			<request desc="Password of that test user (a synthetic user of a test realm only, never a real person's)" inputType="SECRET" report="false">$password</request>
 			<request desc="GLN of the test user (empty: the GLN check is skipped)" default="$gln">$gln</request>
-			<request desc="Is it the ch-oidc test realm (self-test)? For your own: false" inputType="SELECT_SINGLE" options="'false,true'" default="$selfTest">$selfTest</request>
+			<request desc="Is it the ch-oidc test realm (self-test)? For your own: false" inputType="SELECT_SINGLE" options="false,true" default="$selfTest">$selfTest</request>
 		</interact>
 
 		<btxn from="GazelleSimulator" to="MaestroSUT" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
