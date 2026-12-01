@@ -15,7 +15,7 @@
 // adapter sees the messaging steps only. Exit 0 only if the test case succeeded.
 // In itb/out/ui/: iua-*.png, iua-instruction.txt, iua-client.log (the client's log may hold tokens of the
 // test session; the directory is not tracked).
-import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT } from './lib.mjs';
+import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption } from './lib.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,8 +35,10 @@ const jwks = JSON.stringify(JSON.parse(fs.readFileSync(`${WORK}/${CLIENT}-jwks.j
 
 const { browser, page } = await open();
 try {
+  await caption(page, 'Part 2: the ch-iua simulator (B) plays the Authorization Server and grades the vendor\'s Authorization Client (ITI-71).', 5);
   await openTest(page, NAME);
   await shot(page, 'iua-0-before');
+  await caption(page, 'This test case needs a person: onboard the client, read (B)\'s instructions, run the client. Press Start.', 5);
   await page.click('button:has-text("Start")');
 
   // the onboarding dialog: client_id and public JWK Set
@@ -45,15 +47,18 @@ try {
   await page.fill('#input-1', jwks);
   await page.waitForTimeout(500);
   await shot(page, 'iua-1-onboarding');
+  await caption(page, 'Onboarding: the client_id and the public JWK Set of the client under test. ITB passes them to (B) when it sets up the simulation.', 5);
   await page.click('.modal-footer button:has-text("Submit")');
 
   // the acknowledgement dialog; (B)'s instructions are behind the view (magnifier) button
   await page.locator('.modal-content:has-text("instructions")').waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   await shot(page, 'iua-2-acknowledge');
+  await caption(page, '(B) has set up a session for this client. Its instructions are behind the magnifier.', 4);
   await page.locator('.modal-content button:has(.fa-magnifying-glass)').first().click();
   await page.waitForTimeout(2000);
   await shot(page, 'iua-3-instructions');
+  await caption(page, '(B)\'s instructions: the issuer of this session and what the client has to do. Configure the client with this issuer.', 6);
   const instruction = await page.locator('.modal-content').last().innerText();
   fs.writeFileSync(path.join(OUT, 'iua-instruction.txt'), instruction);
   const issuer = (/\(issuer (\S+);/.exec(instruction) || [])[1];
@@ -66,6 +71,8 @@ try {
   await page.locator('.modal-footer button:has-text("Close")').click();
   await page.waitForTimeout(2500);
   await shot(page, 'iua-4-waiting');
+  await caption(page, 'Acknowledged: ITB resumes the simulation. Now (B) waits for the client, and ITB waits for (B)\'s report.', 5);
+  await caption(page, 'The vendor runs the client now (here: iua-client.py). An HCP logs in at the identity provider, and the client requests two tokens from (B).', 2);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iua-ui-'));
   const client = spawnSync('python3', ['iua-client.py', 'all', '--issuer', issuer, '--resource', issuer + '/fhir',
@@ -75,11 +82,14 @@ try {
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('iua-client.py all: exit ' + client.status);
 
+  await caption(page, 'The client is done. Two seconds after the second token, (B) grades the session and reports.', 3);
   await finished(page, 120);
   await shot(page, 'iua-5-finished');
+  await caption(page, 'Finished: every step is green. Open the report of "Wait for (B)\'s grading report".', 4);
   const { outcome, session } = await result(page);
   const { text } = await stepReport(page, "Wait for (B)'s grading report");
   await shot(page, 'iua-6-report');
+  await caption(page, '(B)\'s verdict: PASSED, with the checks it graded for this sequence.', 6);
   const line = (/ch-iua HCP Token Request - \w+ - [^\n]*/.exec(text) || [''])[0];
   const passed = /ch-iua HCP Token Request - PASSED/.test(text);
   console.log(`${NAME}: ${outcome} (session ${session}); the report step: ${line || 'no line of (B)'}`);

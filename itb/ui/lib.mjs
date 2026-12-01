@@ -27,12 +27,38 @@ export function credentials() {
   return { user: process.env.ITB_VENDOR_USER || 'vendor@example.org', password };
 }
 
+/**
+ * ITB_UI_VIDEO=<directory>: record the walkthrough as a video (.webm, one per run) in that directory, at a pace a
+ * viewer can follow, with a caption at each step. Without it, captions are no-ops and the run is as fast as before.
+ */
+export const VIDEO = process.env.ITB_UI_VIDEO || '';
+
+/** In video mode: show a caption at the bottom of the page and pause so that it can be read. */
+export async function caption(page, text, seconds = 4) {
+  if (!VIDEO) return;
+  await page.evaluate(text => {
+    let el = document.getElementById('walkthrough-caption');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'walkthrough-caption';
+      el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:1100px;z-index:100000;'
+        + 'background:rgba(20,24,32,.88);color:#fff;font:500 20px/1.4 system-ui,sans-serif;padding:12px 20px;'
+        + 'border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.35);pointer-events:none;text-align:center';
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.display = text ? 'block' : 'none';
+  }, text);
+  await page.waitForTimeout(seconds * 1000);
+}
+
 /** A browser, a fresh context without stored state, and a page that is logged in. */
 export async function open() {
   const { user, password } = credentials();
   fs.mkdirSync(OUT, { recursive: true });
-  const browser = await chromium.launch({ headless: !process.env.ITB_UI_HEADED });
-  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const browser = await chromium.launch({ headless: !process.env.ITB_UI_HEADED, slowMo: VIDEO ? 250 : 0 });
+  const viewport = { width: 1400, height: 900 };
+  const context = await browser.newContext(VIDEO ? { viewport, recordVideo: { dir: VIDEO, size: viewport } } : { viewport });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(`${ITB_URL}/app#/login`);

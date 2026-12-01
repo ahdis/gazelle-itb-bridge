@@ -391,6 +391,7 @@ Each script exits `0` only on the expected result, and prints the session id the
 | `ITB_UI_SPECIFICATION` | the first statement | the name of the specification, if the vendor has several conformance statements |
 | `ITB_UI_TEST_URL` | | the address of the test's execution page, if it is not found by name |
 | `ITB_UI_HEADED=1` | | show the browser |
+| `ITB_UI_VIDEO` | | a directory: record the walkthrough as a `.webm` there, slower, with a caption at each step (`ffmpeg -i <file>.webm -c:v libx264 -pix_fmt yuv420p out.mp4` for MP4) |
 
 **The password** is read from the environment and typed into the login form; it is not printed, not written to a
 file, and the browser's session is not stored: each script logs in again in a fresh context. Give it in the

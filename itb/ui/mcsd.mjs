@@ -5,19 +5,24 @@
 //
 // Needs what run-mcsd.sh needs (the adapter, the mCSD simulator, the Directory on 8649). Exit 0 only if the
 // test case succeeded. Screenshots: itb/out/ui/mcsd-*.png.
-import { open, openTest, finished, stepReport, result, shot, fail } from './lib.mjs';
+import { open, openTest, finished, stepReport, result, shot, fail, caption } from './lib.mjs';
 
 const NAME = 'mCSD ITI-130 Directory';
 const { browser, page } = await open();
 try {
+  await caption(page, 'Part 1: a vendor runs the Gazelle mCSD simulator from ITB. The simulator plays the Data Source and grades the vendor\'s Directory.', 5);
   await openTest(page, NAME);
   await shot(page, 'mcsd-1-before');
+  await caption(page, 'Three steps: ITB sets up the simulation through gazelle-itb-bridge, waits for the simulator\'s report, and checks that it PASSED.', 5);
+  await caption(page, 'Press Start. Nothing else to do: the simulator sends its ITI-130 feeds to the Directory and grades the answers.', 4);
   await page.click('button:has-text("Start")');
   await finished(page, 90);
   await shot(page, 'mcsd-2-finished');
+  await caption(page, 'Finished: every step is green. Open the report of "Wait for the simulator\'s report".', 4);
   const { outcome, session } = await result(page);
   const { text } = await stepReport(page, "Wait for the simulator's report");
   await shot(page, 'mcsd-3-report');
+  await caption(page, 'The simulator\'s verdict: PASSED, one line per ITI-130 transaction it graded. The magnifier shows the whole SimulationReport.', 6);
   const passed = /ITI-130 - PASSED/.test(text) && !/FAILED/.test(text);
   console.log(`${NAME}: ${outcome} (session ${session}); the report step ${passed ? 'has ITI-130 PASSED' : 'does not show ITI-130 PASSED'}`);
   if (outcome !== 'SUCCESS' || !passed) {
