@@ -757,3 +757,178 @@ Run again by the driver, on this repository at `1b72d5e`:
 `127.0.0.1:8161` (`restart: unless-stopped`, volume `gazelle-itb-bridge-adapter_sessions`).
 `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh` through it: SUCCESS (`ca8522af-80ab-4f3a-954f-92b392cd3789`), with
 the rewritten addresses in its log. `GazelleSimAdapter` stays `http://host.docker.internal:8161`.
+
+## add-progress-events (phase 5), 2026-12-01
+
+A simulator's progress in ITB's session log (change `add-progress-events`,
+[design.md](openspec/changes/add-progress-events/design.md)). Times are local (UTC+1). No password and no token is
+in this section; none was used.
+
+**What is the driver's, and not ticked in `tasks.md`:** everything that needs ch-iua's (B) with its own change
+(tasks 5.4 to 5.6) and the UI walkthrough, which needs the vendor's password (task 5.7), with the clean-up after
+them (task 5.8). (B) was the build of before throughout this record: its sequence checksum read `0x6F17EA37` before
+and after, and none of its nine sequences declared `progress_url`. The commands are
+[below](#the-driver-steps-tasks-54-to-58).
+
+### What ran
+
+| | |
+|---|---|
+| ITB | the running 1.30.0 on 9000 and 8080 (compose project `itb`): no `docker compose` on it, not restarted; its parameter `GazelleSimAdapter` changed through `itb/use-adapter.sh` only (`run-net.sh` calls it) and read from `gitb.domainparameters` with a `SELECT` |
+| Bridge under test | the jar of this change, the tree of commit `f702188`, on `127.0.0.1:8162` (`java -Dquarkus.http.port=8162 -jar quarkus-run.jar`), PID 76186, 17:47:46 to 17:58, stopped by its PID |
+| ITB's adapter | the container `gazelle-itb-bridge-adapter-bridge-1` on 8161, the build of phase 4 without this change: healthy before and after, not stopped, rebuilt or restarted |
+| Simulators that ran already | ch-iua (B) on 8102 with the ch-oidc realm on 8091; Gazelle mCSD on 8648 with the Directory stub on 8649. Read and used, none restarted |
+| Started by this change, and stopped by PID at the end | Hello Gazelle on 8081 (an existing build of `ru-simulation-api` at `e48b88f`, the command of `itb/README.md`), the Directory stub without `traceparent` on 8659 (`itb/simulators/mcsd-directory-sut.py 8659 --no-traceparent`), and the Python reference adapter on 8160 (its repository at `4b7b4bb`, unchanged). None of the three was running at 17:40 |
+
+### Preconditions (task 5.1)
+
+| Simulator | `GET /simulation/v1/sequences/checksum` | Sequences that declare `progress_url` |
+|---|---|---|
+| Hello Gazelle, 8081 | `0x56BCAE53` | none: one sequence, `Hello Gazelle`, with the one parameter `message` and the simulated role `Hello Gazelle simulator` |
+| ch-iua (B), 8102 | `0x6F17EA37`, the value design D2 recorded | none of 9 |
+| Gazelle mCSD, 8648 | `0x131B29AA` | none of 11 |
+
+The Python adapter answered `GET /getModuleDefinition` with `200`. The design's estimate that Hello Gazelle does
+not declare the parameter is hereby verified.
+
+### Stage 1, through the jar (task 5.2)
+
+`itb/run-net.sh progress http://127.0.0.1:8162`, 17:49:11 to 17:50:28: exit `0`, every script exited `0`,
+`itb/out/net-progress.txt` has 98 lines, and `diff` against the baselines of 2026-11-28, `net-bridge.txt` and
+`net-python.txt`, prints nothing. Run again as `progress-b`, 17:56:29 to 17:57:46: the same.
+
+The jar's log for the first run: 14 `sequence lookup` lines for 14 `send setup` lines and 4 resumes, so one lookup
+per setup and none for a resume; each lookup answered `200`; the decision per sequence was *does not declare
+progress_url* (Hello Gazelle once, (B)'s *HCP Token Request* four times, eight mCSD sequences) or *not listed*
+(`No Such Sequence`, the setup the simulator then refuses with `500`, as before); `progress offered`: 0 lines; no
+`/log` was sent.
+
+### Through the Python adapter (task 5.3)
+
+Three runs, because the first two failed, and not in the same place:
+
+| Run | Time | Result |
+|---|---|---|
+| `itb/run-net.sh python` | 17:50:35 to 17:52:02 | exit `1`: `run-timeout.sh`, session `289292ba-ea19-4fad-8b36-fa756e1e6acd`, UNDEFINED after 15 s. The adapter's log has the session's `initiate` at the start and its `finalize` 15 s later and no `send` between them: ITB did not send the setup |
+| `run-timeout.sh` alone, three times | after it | `ok` each time, the session ended after about 7 s |
+| `itb/run-net.sh python2 python` | 17:52:50 to 17:54:41 | exit `1`: `run-mcsd.sh` printed `curl: (52) Empty reply from server` and *ITB did not start a session*: ITB's REST API closed the connection of `POST /tests/start`. Every other script exited `0` |
+| `itb/run-net.sh python3 python` | 17:54:54 to 17:56:11 | exit `0`, 98 lines, identical to the baseline `net-python.txt` and to `net-progress.txt` |
+
+Both failures are between ITB and its caller or its adapter; the bridge under test was not part of these runs and
+the Python adapter is unchanged. They are recorded because they happened: the running ITB was not steady in these
+minutes, and a failed run of the driver's is worth one repetition before it is read as a finding. The first of the
+runs overwrote the baseline `itb/out/net-python.txt`; it was put back from a copy taken before, and the two failed
+summaries are `net-python-rerun1.txt` and `net-python2.txt` (`itb/out/` is not tracked).
+
+### The person's run can require progress (task 5.5, the part without (B)'s change)
+
+Through the jar, `GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162`, ITB's parameter at 8162:
+
+- **`EXPECT_PROGRESS=1 itb/run-iua-person.sh` against today's (B)**, which sends no event: the test case ended
+  `ok … SUCCESS, expected SUCCESS` (`aaa64521-d342-465a-a5c5-011be81adae8`), then `progress entries in the session
+  log: 0`, *NOT as expected: the session log has no progress entry*, exit `1`. That is the scenario "Through an
+  adapter that forwards none", reached here with a simulator that sends none.
+- **The same, with three events posted by hand** with `curl` to the session's progress URL while (B) waited for
+  the client (the bridge session id taken from the jar's log; this stands in for a simulator and is not (B)): the
+  posts were answered `204 204 204`, a fourth with the level `DEBUG` `400`. The test case ended SUCCESS
+  (`11a8388a-ce26-4e02-83c3-011a0e4838b5`), although the events had the levels `WARNING` and `ERROR` and the result
+  `FAIL`; the script exited `0` and printed what ITB's session log holds, read back over ITB's REST API:
+
+  ```
+  progress entries in the session log: 3
+    progress: [simulator] step one - posted by hand: first
+    progress: [simulator] step one - r-1 FAIL - posted by hand: second with a line break
+    progress: [simulator] step two - posted by hand: third
+  ```
+
+  The jar's log has the same three, in the same order: `progress 3ceb702a-… #1 INFO -> HTTP 204`, `#2 WARNING ->
+  HTTP 204`, `#3 ERROR -> HTTP 204`. The second message was posted with a line feed in it and is one line in ITB.
+  The label is `simulator` because (B)'s sequence did not declare the parameter, so no label was taken from it. A
+  post after the session had ended was answered `404`.
+- Without the variable the script is the one of the net, which ran it four times in the two runs above.
+
+So ITB 1.30.0 takes `/log` with the bridge's own session id and shows the entry in the session's log, which is
+what design D5 found with a throwaway service and is now seen with the bridge itself.
+
+### What was not run
+
+- Nothing against a (B) that declares `progress_url`: the label from (B)'s role, (B)'s own events, their number
+  against the jar's `progress … #<n>` lines, and stage 2 of the net (tasks 5.4 to 5.6).
+- `ITB_UI_PROGRESS=1 node itb/ui/iua-person.mjs` (task 5.7): no vendor password was in the environment. The check
+  is written against ITB 1.30.0's frontend as served by the running instance (the button *View log*, the dialog
+  `app-session-log-modal`, whose text is read from its editor) and has **not been run once**: `node --check` passes,
+  and that is all that is known of it. Without `ITB_UI_PROGRESS` the script takes the path it took before.
+- The container image was not built from this change, and ITB's adapter on 8161 was not updated.
+
+### Tests without ITB
+
+`mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install`: exit `0`, **422 tests** (345
+before this change), none failed or skipped. The 345 of before pass unchanged: the stub simulator answers the new
+lookup apart from the requests it records, so no existing assertion was touched. New: `ProgressOptInTest` (13),
+`ProgressDisabledTest` (3), `ProgressEndpointTest` (13), `ProgressForwardingTest` (12), `ProgressCapTest` (2), the
+unit tests `ProgressEventTest` (9), `ProgressLookupDecideTest` (8), `ProgressForwarderTest` (9) and `StubItbTest`
+(2), and additions to `StoreOnDiskTest` (1), `AuthenticationTest` (2) and `LoopbackHostTest` (3).
+
+"Byte for byte" (requirement *A setup without progress is the setup of before*) is shown by two test classes that
+compare the body the stub simulator received with one constant: `ProgressOptInTest`, progress enabled and a
+sequence list without the parameter, and `ProgressDisabledTest`, `bridge.progress.enabled=false`.
+
+### The state everything was left in
+
+- `GazelleSimAdapter` of the running ITB: `http://host.docker.internal:8161`, set with `itb/use-adapter.sh bridge`
+  at 17:58 and read from the table; `iuaHcpTokenSelfTest` then ran through the container, SUCCESS
+  (`8e9d78cd-097c-4d6d-ac2e-dfb7e0115497`).
+- The container on 8161, ITB, (B), the realm, mCSD and the stub on 8649: running as before.
+- 8162, 8081, 8160 and 8659 are free again: the jar (PID 76186), Hello Gazelle (76306), the Python adapter (76308)
+  and the second Directory stub (76408) were stopped by their PIDs. **The net needs the last three**, so the driver
+  starts them again for stage 2.
+- One request of this session that was not meant: a `POST /api/rest/configure/domain` without a key and without a
+  body, at about 17:48. The parameter read `http://host.docker.internal:8161` before and after it.
+- The change is not archived, and nothing was pushed.
+
+### The driver steps (tasks 5.4 to 5.8)
+
+After ch-iua's change is applied and (B) restarted, with Hello Gazelle, the Python adapter and the stub on 8659
+started, from this repository's directory:
+
+```bash
+# task 5.4: (B)'s checksum next to 0x6F17EA37, and which sequences declare the parameter
+curl -s http://127.0.0.1:8102/simulation/v1/sequences/checksum
+curl -s http://127.0.0.1:8102/simulation/v1/sequences | python3 -c '
+import sys, json
+for s in json.load(sys.stdin):
+    print(s["id"], [p["type"] for p in s.get("supportedParameters", []) if p["name"] == "progress_url"])'
+
+# the bridge under test: the jar of this change on 8162; note its PID
+mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install
+(cd target/quarkus-app && java -Dquarkus.http.port=8162 -jar quarkus-run.jar > ../../itb/out/jar-8162.log 2>&1 &)
+
+# task 5.5: SUCCESS, at least one [ch-iua-authorization-server] entry, as many as the jar's "progress ... #<n>" lines
+itb/use-adapter.sh http://127.0.0.1:8162
+GAZELLE_SIM_ADAPTER=http://127.0.0.1:8162 EXPECT_PROGRESS=1 itb/run-iua-person.sh
+grep -c ' progress .* -> HTTP 204' itb/out/jar-8162.log
+
+# task 5.6: stage 2 of the net; all three diffs print nothing
+itb/run-net.sh progress2 http://127.0.0.1:8162
+itb/run-net.sh python
+diff itb/out/net-progress2.txt itb/out/net-python.txt
+diff itb/out/net-progress2.txt itb/out/net-progress.txt
+
+# task 5.7: the walkthrough with the log open; the step names are (B)'s, in the client's order
+itb/use-adapter.sh http://127.0.0.1:8162
+ITB_VENDOR_PASSWORD=... ITB_UI_PROGRESS=1 ITB_UI_PROGRESS_STEPS="<step>,<step>" node itb/ui/iua-person.mjs
+
+# task 5.8: stop the jar by its PID, then
+itb/use-adapter.sh bridge
+```
+
+A summary line that differs between `net-progress2.txt` and `net-python.txt` is a finding about (B), whose report
+would then depend on `progress_url`; it is not to be filtered away. In the count of task 5.5, an event that (B)
+posts after ITB's `finalize` is answered `404` by the bridge and is in neither number, and one that the bridge
+forwards after ITB ended the session is answered `403` by ITB: it is a `WARN` line of the jar and not an entry.
+
+Docs outside this repository that this change makes out of date are listed in
+[proposal.md](openspec/changes/add-progress-events/proposal.md), *Impact*: the workspace's `AGENTS.md`,
+`gazelle-itb-bridge-plan.md` and `DEVELOPING.md` (the interface now has its durable home in the capability
+`progress-events`, requirement *The interface a simulator implements*), and the private tutorial repository.
+
