@@ -94,6 +94,38 @@ class LoopbackHostTest {
         assertEquals("http://127.0.0.1:8649/fhir", parameter.get("value").asText());
     }
 
+    // --- the outgoing calls of progress-events
+
+    @Test
+    void theSequenceLookupGoesToTheConfiguredHost() {
+        Itb.send(Itb.initiate(), in("simulator", simulatorAt("127.0.0.1")), in("sequenceId", "s"));
+        assertEquals(1, Stubs.simulator.lookups().size());
+        StubSimulator.Request lookup = Stubs.simulator.lookups().get(0);
+        assertEquals("GET", lookup.method());
+        assertEquals("localhost:" + Stubs.simulator.port(), lookup.host());
+        assertEquals("/simulation/v1/sequences", lookup.path());
+    }
+
+    @Test
+    void aProgressEventGoesToItbsLogAtTheConfiguredHost() {
+        String session = Itb.initiate(Stubs.itb.replyTo());
+        Itb.event(session, Progress.event("m")).then().statusCode(204);
+        await().until(() -> !Stubs.itb.calls("/log").isEmpty());
+        StubItb.Call call = Stubs.itb.calls("/log").get(0);
+        assertEquals("localhost:" + Stubs.itb.port(), call.host());
+        assertEquals("/callback/log", call.path());
+    }
+
+    @Test
+    void theProgressUrlIsPassedOnAsItIs() {
+        Progress.declared();
+        String session = Itb.initiate();
+        Itb.send(session, in("simulator", simulatorAt("127.0.0.1")), in("sequenceId", Progress.SEQUENCE));
+        // the public URL, which the simulator calls from where it runs
+        assertEquals("http://127.0.0.1:" + io.restassured.RestAssured.port + "/simulation/v1/progress?session=" + session,
+                Progress.progressUrl(Stubs.simulator.onlyRequest()));
+    }
+
     // --- the rewrite itself
 
     private static String redirect(String url, String host) {

@@ -65,7 +65,7 @@ volume for the sessions, no network shared with an ITB. It sits next to any ITB 
 | Direction | Address | |
 |---|---|---|
 | ITB → the bridge | `http://host.docker.internal:8161` | the parameter `GazelleSimAdapter`, the same as for the jar |
-| a simulator → the bridge | `http://127.0.0.1:8161/simulation/v1/report?session=…` | `BRIDGE_PUBLIC_URL`; the port is published on the host's loopback only |
+| a simulator → the bridge | `http://127.0.0.1:8161/simulation/v1/report?session=…`, and `…/simulation/v1/progress?session=…` for progress events | `BRIDGE_PUBLIC_URL`; the port is published on the host's loopback only |
 | the scripts → the bridge | `http://127.0.0.1:8161` | `GAZELLE_SIM_ADAPTER` |
 | the bridge → a simulator | `http://127.0.0.1:8081` as ITB's parameter says, called at `http://host.docker.internal:8081` | `BRIDGE_LOOPBACK_HOST=host.docker.internal`: inside a container `127.0.0.1` is the container |
 | the bridge → ITB | `http://localhost:8080/itbsrv/api/gitb` as ITB sent it, called at `http://host.docker.internal:8080/…` | the same setting |
@@ -267,6 +267,7 @@ Variables, besides those of `env.sh` (`ITB_URL`, the keys, `GAZELLE_SIM_ADAPTER`
 | `SKIP_IUA=1` | all | leave out what needs the ch-iua simulator |
 | `EXPECT="helloGazelle=FAILURE"` | `run-gazelle-sim.sh`, `run-mcsd.sh`, `run-iua-person.sh` | override an expectation, to see a script fail |
 | `BRIDGE_INTERACTIONS_TOKEN`, `BRIDGE_MESSAGING_TOKEN` | all | the tokens of a bridge that runs with them, [below](#the-tokens) |
+| `EXPECT_PROGRESS=1` | `run-iua-person.sh` | require [progress events](#progress-events): count the session log entries that begin with a simulator label, print them, and exit non-zero when there is none |
 | `RESTART_BEFORE_ACK=<container>` | `run-iua-person.sh` | restart that container before the acknowledgement; set by [`run-restart.sh`](#the-restart-run) |
 
 The smallest run, on a fresh instance with the bridge and Hello Gazelle started:
@@ -277,6 +278,33 @@ TEST_CASES=helloGazelle itb/run-gazelle-sim.sh
 
 `run-iua-person.sh` writes the client's log to `itb/out/iua-person-client.log`. It can contain tokens of the test
 session, which is why `itb/out/` is not tracked.
+
+### Progress events
+
+A simulator whose sequence declares the parameter `progress_url` reports what it observes while the simulation
+runs, and the bridge shows it in ITB's session log ([README](../README.md#progress-events)). Of the simulators
+here, ch-iua's (B) does, from the version that declares the parameter; Hello Gazelle and mCSD do not. Two things
+follow for every run through the bridge:
+
+- **Each setup is preceded by one `GET <simulator>/simulation/v1/sequences`.** It is in the simulator's access log
+  and in the bridge's (`sequence lookup … does not declare progress_url`), and it changes nothing else: a sequence
+  that does not declare the parameter gets the setup it got before. `BRIDGE_PROGRESS_ENABLED=false` (the jar:
+  `-Dbridge.progress.enabled=false`) removes the lookup.
+- **A session of (B) has more log lines.** `print_session` prints them with the others (`      log: … INFO  -
+  [ch-iua-authorization-server] …`); results, steps and report items are what they were.
+
+```bash
+EXPECT_PROGRESS=1 itb/run-iua-person.sh      # SUCCESS, and "progress entries in the session log: <n>", n > 0
+```
+
+With `EXPECT_PROGRESS=1` the run also reads the session log back when the session has ended, and fails without a
+progress entry even if the test case succeeded. That is the check that the entries are visible in ITB, which the
+bridge cannot make itself: ITB answers `/log` with `204` also for an entry it drops. Through the Python reference
+adapter this fails by design: it forwards no progress. Without the variable the script is the one of before.
+
+Where to look in ITB 1.30.0: *View log* on the test's execution page appends new entries while the session runs.
+The same dialog opened from the administrator's *Session dashboard* shows what the log held when it was opened;
+close and reopen it there.
 
 ### The restart run
 
@@ -352,6 +380,15 @@ nothing.** Any line counts, unless it is one of the three differences the [READM
 names as deliberate (a body that is not a JSON object, answers that are not strings, a posted `completed`); the
 net exercises none of them.
 
+**One deliberate difference the net does exercise: [progress events](#progress-events).** The bridge reads a
+simulator's sequences before a setup, hands `progress_url` to a sequence that declares it, and forwards the
+simulator's events to ITB's session log; the Python adapter does none of the three. With a (B) that declares the
+parameter, a session through the bridge therefore has log lines that the same session through Python has not. The
+summaries are still identical, and must be: session-log lines were never in a summary, and everything that is in
+one (results, steps, report items) may not depend on whether a simulator was given `progress_url`. A summary line
+that differs between the two adapters is a finding about the simulator, whose report changed with the parameter,
+and is not to be filtered away.
+
 The summary leaves out what changes from one run to the next, and nothing else:
 
 - every line that is not a result, step or item line: the scripts' own chatter (session ids, the issuer of a (B)
@@ -383,6 +420,13 @@ ITB_VENDOR_PASSWORD=... node itb/ui/iua-person.mjs    # ch-iua HCP Token Request
 
 Each script exits `0` only on the expected result, and prints the session id the page shows.
 
+`ITB_UI_PROGRESS=1 node itb/ui/iua-person.mjs` also checks [progress events](#progress-events) where a vendor sees
+them: after the acknowledgement it opens *View log*, leaves the dialog open, runs the client without touching the
+page, and reads the dialog every two seconds. It fails unless entries of a simulator (`[<label>] …`) appear in the
+open dialog before the session ends, and, with `ITB_UI_PROGRESS_STEPS` set, unless the first entry of each named
+step comes in the order given. It needs the bridge as the adapter and a (B) that declares `progress_url`. Without
+the variable the walkthrough is the one of before.
+
 | Variable | Default | |
 |---|---|---|
 | `ITB_VENDOR_PASSWORD` | none, required | the vendor's password. Without it a script exits with `2` before it opens a browser or writes a file |
@@ -390,6 +434,8 @@ Each script exits `0` only on the expected result, and prints the session id the
 | `ITB_URL` | `http://localhost:9000` | |
 | `ITB_UI_SPECIFICATION` | the first statement | the name of the specification, if the vendor has several conformance statements |
 | `ITB_UI_TEST_URL` | | the address of the test's execution page, if it is not found by name |
+| `ITB_UI_PROGRESS=1` | | `iua-person.mjs`: keep *View log* open while the client runs and require progress entries in it before the session ends |
+| `ITB_UI_PROGRESS_STEPS` | | with it: (B)'s step names in the client's order, comma separated, e.g. `"step one,step two"`; unset, the order is not checked |
 | `ITB_UI_HEADED=1` | | show the browser |
 | `ITB_UI_VIDEO` | | a directory: record the walkthrough as a `.webm` there, slower, with a caption at each step (`ffmpeg -i <file>.webm -c:v libx264 -pix_fmt yuv420p out.mp4` for MP4) |
 
@@ -401,7 +447,8 @@ The test case is found by name: the entry of the side menu that leads to *My con
 statement, the run button on the test case's row. That, the dialogs' fields and how the page shows the result are
 ITB 1.30.0's markup and may differ in another version.
 
-Screenshots (`mcsd-*.png`, `iua-*.png`), (B)'s instructions and the client's log go to `itb/out/ui/`, which is not
+Screenshots (`mcsd-*.png`, `iua-*.png`), (B)'s instructions, the client's log and, with `ITB_UI_PROGRESS=1`, the
+progress entries of the open log (`iua-progress-log.png`, `iua-progress-log.txt`) go to `itb/out/ui/`, which is not
 tracked.
 
 ## Before you commit

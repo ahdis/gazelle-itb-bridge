@@ -22,9 +22,10 @@ import java.util.Set;
  * interaction relay, {@code bridge.messaging.token} for the seven GITB messaging operations. Each opens its own
  * API only. Absent or empty, which is the default, that API is answered whatever a request carries.
  *
- * <p>Open in every configuration: the simulator callback {@code /simulation/v1/report}, because a simulator has
- * no credentials to send and the session id in its URL is random and given to that simulator only; and the health
- * endpoints, which are not served through this filter at all.
+ * <p>Open in every configuration: the simulator callback {@code /simulation/v1/report} and the progress endpoint
+ * {@code /simulation/v1/progress} (add-progress-events, design D9), because a simulator has no credentials to send
+ * and the session id in the two URLs is random and given to that simulator only; and the health endpoints, which
+ * are not served through this filter at all.
  *
  * <p>The filter runs before the request is matched, so a refused request reaches no resource. A refusal is logged
  * with method and path, never with a header value.

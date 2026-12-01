@@ -11,12 +11,20 @@
 //   IUA_AS_SIM_WORK    (B)'s work directory, default /tmp/ch-iua-as-sim, where (B) keeps its copy of the
 //                      reference client; read at run time, nothing of it is copied
 //
+//   ITB_UI_PROGRESS=1  check (B)'s progress events live (capability progress-events): open "View log" before the
+//                      client runs, leave it open, and fail unless entries of a simulator ("[<label>] ...")
+//                      appear in it while the client runs and before the session ends. Needs the bridge as the
+//                      adapter and a (B) that declares progress_url; the Python reference adapter forwards none.
+//   ITB_UI_PROGRESS_STEPS   with it: (B)'s step names in the order of the client's steps, comma separated; the
+//                      first entry of each must come in that order. Unset, the order is not checked.
+//
 // Needs what run-iua-person.sh needs. In the user interface the acknowledgement is ITB's own dialog, so the
 // adapter sees the messaging steps only. Exit 0 only if the test case succeeded.
 // In itb/out/ui/: iua-*.png, iua-instruction.txt, iua-client.log (the client's log may hold tokens of the
 // test session; the directory is not tracked).
-import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption, reveal, reportDetails, terminal } from './lib.mjs';
-import { spawnSync } from 'node:child_process';
+import { open, openTest, finished, stepReport, result, shot, fail, credentials, OUT, caption, reveal, reportDetails, terminal,
+  openLog, logLines, progressEntries, closeLog, ended } from './lib.mjs';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +35,71 @@ const CLIENT = 'ch-iua-reference-client';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const IUA = process.env.CH_IUA_SIMULATOR || path.resolve(here, '..', '..', '..', 'ch-iua-simulator');
 const WORK = process.env.IUA_AS_SIM_WORK || '/tmp/ch-iua-as-sim';
+const PROGRESS = !!process.env.ITB_UI_PROGRESS;
+const PROGRESS_STEPS = (process.env.ITB_UI_PROGRESS_STEPS || '').split(',').map(step => step.trim()).filter(Boolean);
+
+/** Run the client without blocking the page, so that the open log can be read while it runs. */
+function runClient(args) {
+  return new Promise(resolve => {
+    const child = spawn('python3', args, { cwd: IUA });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', data => { stdout += data; });
+    child.stderr.on('data', data => { stderr += data; });
+    child.on('error', error => resolve({ status: null, stdout, stderr: stderr + String(error) }));
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
+}
+
+/**
+ * With the log open: run the client, and read the dialog every two seconds until the client is done and the
+ * session has ended. Nothing touches the page in between, so what appears in the dialog, ITB put there.
+ */
+async function runClientWatchingTheLog(page, args) {
+  await openLog(page);
+  const before = progressEntries(await logLines(page)).length;
+  console.log(`"View log" is open: ${before} progress entries before the client runs`);
+  await caption(page, 'The session log stays open. (B) reports what it sees while the client runs.', 3);
+  let client = null;
+  runClient(args).then(done => { client = done; });
+  const samples = [];
+  let entries = [];
+  for (let i = 0; i < 90; i++) {
+    await page.waitForTimeout(2000);
+    const over = await ended(page);
+    entries = progressEntries(await logLines(page));
+    samples.push({ count: entries.length, over });
+    if (samples.length === 1 || entries.length !== samples[samples.length - 2].count) {
+      console.log(`  after ${2 * (i + 1)} s: ${entries.length} progress entries${over ? ' (the session has ended)' : ''}`);
+    }
+    if (client && over) break;
+  }
+  if (!client) fail('iua-client.py has not ended after 180 s');
+  await shot(page, 'iua-progress-log');
+  fs.writeFileSync(path.join(OUT, 'iua-progress-log.txt'), entries.map(e => `[${e.label}] ${e.text}`).join('\n') + '\n');
+  await closeLog(page);
+
+  // 1. entries arrived while the dialog was open and the session ran
+  const live = samples.filter(sample => !sample.over).map(sample => sample.count);
+  const grew = live.length > 0 && Math.max(...live) > before;
+  console.log(`progress entries in the open log: ${entries.length} at the end, ${live.length ? Math.max(...live) : 0} `
+    + `before the session ended, ${before} before the client ran (itb/out/ui/iua-progress-log.txt)`);
+  if (!grew) fail('no progress entry appeared in the open session log before the session ended');
+  // 2. the first entry of each named step, in the order given
+  if (PROGRESS_STEPS.length === 0) {
+    console.log('ITB_UI_PROGRESS_STEPS is not set: the order of the steps was not checked');
+  } else {
+    let last = -1;
+    for (const step of PROGRESS_STEPS) {
+      const at = entries.findIndex(entry => entry.text === step || entry.text.startsWith(step + ' - '));
+      if (at < 0) fail(`no progress entry of the step '${step}' in the session log`);
+      if (at < last) fail(`the first entry of the step '${step}' (entry ${at + 1}) comes before that of the step named before it`);
+      console.log(`  step '${step}': first entry ${at + 1}`);
+      last = at;
+    }
+    console.log(`ok  the first entries of ${PROGRESS_STEPS.length} steps come in the order given`);
+  }
+  return client;
+}
 
 credentials();   // exit before anything else when there is no password
 if (!fs.existsSync(path.join(IUA, 'iua-client.py'))) fail(`no iua-client.py in '${IUA}': set CH_IUA_SIMULATOR to a checkout of ch-iua-simulator`);
@@ -75,9 +148,11 @@ try {
   await caption(page, 'The vendor runs the client now (here: iua-client.py). An HCP logs in at the identity provider, and the client requests two tokens from (B).', 2);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iua-ui-'));
-  const client = spawnSync('python3', ['iua-client.py', 'all', '--issuer', issuer, '--resource', issuer + '/fhir',
+  const args = ['iua-client.py', 'all', '--issuer', issuer, '--resource', issuer + '/fhir',
     '--client-id', CLIENT, '--client-key', `${WORK}/${CLIENT}-key.pem`, '--client-jwks', `${WORK}/${CLIENT}-jwks.json`,
-    '--dir', dir], { cwd: IUA, encoding: 'utf8' });
+    '--dir', dir];
+  const client = PROGRESS ? await runClientWatchingTheLog(page, args)
+    : spawnSync('python3', args, { cwd: IUA, encoding: 'utf8' });
   fs.writeFileSync(path.join(OUT, 'iua-client.log'), (client.stdout || '') + (client.stderr || ''));
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('iua-client.py all: exit ' + client.status);

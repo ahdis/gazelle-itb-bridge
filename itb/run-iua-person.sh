@@ -12,6 +12,12 @@
 #   SKIP=1                skip the acknowledgement instead (skipInteractions=true); the issuer is then read
 #                         from ITB's session log, and the adapter's /interactions is not used
 #   SKIP_IUA=1            do nothing and say so: the ch-iua simulator is private
+#   EXPECT_PROGRESS=1     require progress events (capability progress-events): after the session has ended,
+#                         count the entries of ITB's session log that begin with a simulator label
+#                         ("[<label>] ..." after ITB's time and level), print the count, and exit non-zero when
+#                         there is none, even if the test case ended as expected. Needs the bridge as the
+#                         adapter and a (B) that declares progress_url; the Python reference adapter forwards
+#                         none. Unset, the script is the one of before.
 #   CH_IUA_SIMULATOR      a checkout of ch-iua-simulator, for iua-client.py; by default the directory
 #                         ch-iua-simulator next to this repository
 #   IUA_AS_SIM_WORK       (B)'s work directory, default /tmp/ch-iua-as-sim: (B) writes its copy of the
@@ -139,3 +145,17 @@ echo "iua-client.py all: exit $client_exit (log $CLIENT_LOG)"
 
 itb_wait "$session" 120 || echo "the session has not ended after 120 s" >&2
 print_session "$LABEL" "$session" "$(expected_result iuaHcpTokenPerson SUCCESS)" || { echo "NOT as expected: $LABEL" >&2; exit 1; }
+
+if [ -n "${EXPECT_PROGRESS:-}" ]; then
+  # the entries a simulator's progress events became: "[<time>] <LEVEL> - [<label>] ..."; ITB's own never
+  # begin with a bracket after the level
+  itb_status "$session" | python3 -c '
+import sys, json, re
+sessions = json.load(sys.stdin).get("sessions") or [{}]
+entry = re.compile(r"^\[[^\]]*\]\s+[A-Z]+\s+-\s+(\[[^\]]+\] .*)$")
+found = [m.group(1) for line in "\n".join(sessions[0].get("logs", [])).split("\n") for m in [entry.match(line)] if m]
+print("progress entries in the session log: %d" % len(found))
+for line in found:
+    print("  progress: " + line[:200])
+sys.exit(0 if found else 1)' || { echo "NOT as expected: the session log has no progress entry (EXPECT_PROGRESS=1)" >&2; exit 1; }
+fi

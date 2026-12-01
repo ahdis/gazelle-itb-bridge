@@ -2,6 +2,8 @@ package ch.ahdis.gazelle.itbbridge.gazelle;
 
 import ch.ahdis.gazelle.itbbridge.Http;
 import ch.ahdis.gazelle.itbbridge.gitb.Tars;
+import ch.ahdis.gazelle.itbbridge.progress.ProgressForwarder;
+import ch.ahdis.gazelle.itbbridge.progress.ProgressLookup;
 import ch.ahdis.gazelle.itbbridge.session.SessionStore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -11,16 +13,24 @@ import com.gitb.model.tr.TAR;
 import com.gitb.model.tr.TestResultType;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import net.ihe.gazelle.simulation.business.setup.Parameter;
+import net.ihe.gazelle.simulation.business.setup.ParameterType;
 import net.ihe.gazelle.simulation.business.setup.SimulationRequest;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * A GITB send step: set up or resume a simulation and report how the simulator answered. A send that cannot
  * work is refused before the simulator is called (design D10.2); every TAR has the four context items.
+ *
+ * <p>Before a setup, and only then, the simulator's sequences are read: a sequence that declares the parameter
+ * {@code progress_url} gets it, with the bridge's progress endpoint for this session (capability progress-events).
+ * For every other sequence the setup is the request it was before that capability.
  */
 @ApplicationScoped
 public class SendHandler {
@@ -35,6 +45,12 @@ public class SendHandler {
 
     @Inject
     ObjectMapper mapper;
+
+    @Inject
+    ProgressLookup progressLookup;
+
+    @Inject
+    ProgressForwarder progressForwarder;
 
     @ConfigProperty(name = "bridge.default-timeout-seconds")
     int defaultTimeoutSeconds;
@@ -74,7 +90,7 @@ public class SendHandler {
                     return refused(inputs, e.getMessage());
                 }
                 SimulationRequest request = new SimulationRequest().setSequenceId(inputs.sequenceId())
-                        .setTimeoutSeconds(timeout).setSimulationParameters(inputs.parameters());
+                        .setTimeoutSeconds(timeout).setSimulationParameters(parameters(sessionId, inputs));
                 url = client.setupUrl(inputs.simulator(), sessionId);
                 answer = client.setup(inputs.simulator(), sessionId, request);
             }
@@ -105,6 +121,23 @@ public class SendHandler {
         }
         return Tars.tar(TestResultType.FAILURE, context,
                 List.of(Tars.error(operation + ": HTTP " + answer.status() + " " + cut(answer.body(), 500))));
+    }
+
+    /**
+     * The simulation parameters of a setup: the inputs, and for a sequence that declares it the progress
+     * parameter, last and in place of an input of that name.
+     */
+    private List<Parameter> parameters(String sessionId, SendInputs inputs) {
+        Optional<String> label = progressLookup.label(inputs.simulator(), inputs.sequenceId());
+        if (label.isEmpty()) {
+            return inputs.parameters();
+        }
+        List<Parameter> parameters = new ArrayList<>(inputs.parameters());
+        parameters.removeIf(parameter -> ProgressLookup.PARAMETER.equals(parameter.getName()));
+        parameters.add(new Parameter().setName(ProgressLookup.PARAMETER).setValue(client.progressUrl(sessionId))
+                .setType(ParameterType.TEXT));
+        progressForwarder.offer(sessionId, label.get());
+        return parameters;
     }
 
     private static TAR refused(SendInputs inputs, String why) {

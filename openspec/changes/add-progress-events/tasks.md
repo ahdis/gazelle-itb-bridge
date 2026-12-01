@@ -14,71 +14,71 @@ before every commit.
 
 ## 1. Stubs and the outgoing GET
 
-- [ ] 1.1 `Http.get(url, timeout)`: HTTP/1.1, `Accept: application/json`, the loopback redirect of `post`. Extend
+- [x] 1.1 `Http.get(url, timeout)`: HTTP/1.1, `Accept: application/json`, the loopback redirect of `post`. Extend
   `LoopbackHostTest` for a `GET`; verify with `mvn -Dtest=LoopbackHostTest test`.
-- [ ] 1.2 `StubSimulator`: `sequences(String json)` and `sequencesAnswer(status, body, delay)` program
+- [x] 1.2 `StubSimulator`: `sequences(String json)` and `sequencesAnswer(status, body, delay)` program
   `GET /simulation/v1/sequences` (default `200` and `[]`); `lookups()` lists those requests and `requests()` no
   longer contains them; a static helper posts an event to a given `progress_url` and returns the status. Verify:
   the whole existing suite passes unchanged (219 tests) once 2.x calls the lookup.
-- [ ] 1.3 `StubItb`: `answer(pathSuffix, status, delay)` programs the answer of one operation (default `204`
+- [x] 1.3 `StubItb`: `answer(pathSuffix, status, delay)` programs the answer of one operation (default `204`
   everywhere), and `calls(pathSuffix)` filters the recorded calls. Verify with a test of the stub's own: `/log`
   answered `403` while `/notifyForMessage` is answered `204`.
 
 ## 2. Opt-in at setup
 
-- [ ] 2.1 The four settings of D10 in `application.properties`, each with a comment, none with a secret. Verify:
+- [x] 2.1 The four settings of D10 in `application.properties`, each with a comment, none with a secret. Verify:
   the application starts in tests with the defaults.
-- [ ] 2.2 The lookup (D1): read the sequences through `Http.get` with the lookup timeout, find the sequence by
+- [x] 2.2 The lookup (D1): read the sequences through `Http.get` with the lookup timeout, find the sequence by
   `id`, decide on `progress_url` of type `TEXT`, take the label from the first simulated role. Every failure is
   "no progress" and one log line. Unit test over recorded answers: (B)'s shape with and without the parameter,
   another type, no such sequence, `[]`, an object instead of an array, not JSON.
-- [ ] 2.3 `SendHandler`: before a setup (not a resume, not a refused send), when progress is enabled, ask the
+- [x] 2.3 `SendHandler`: before a setup (not a resume, not a refused send), when progress is enabled, ask the
   lookup; with progress, drop an input named `progress_url` and append the bridge's parameter last; register the
   label for the session with the forwarder. Test class `ProgressOptInTest` for the requirements "Progress is
   offered only to a sequence that declares it", "The progress parameter" and "Progress can be switched off".
-- [ ] 2.4 Test "A setup without progress is the setup of before": the same `send` once with progress enabled and
+- [x] 2.4 Test "A setup without progress is the setup of before": the same `send` once with progress enabled and
   a sequence list without the parameter, once with `bridge.progress.enabled=false` (a test profile); the two
   request bodies are equal as strings and the two URLs equal but for the session id. Also the scenario "An input
   of that name for a sequence that does not declare it".
-- [ ] 2.5 Tests for "A lookup that fails switches progress off and nothing else": `500`, a lookup that does not
+- [x] 2.5 Tests for "A lookup that fails switches progress off and nothing else": `500`, a lookup that does not
   answer (the setup arrives within the lookup timeout plus a second, without the parameter), nothing listening
   (the TAR equals the one of `SendFailureTest`'s unreachable case).
 
 ## 3. The endpoint and the forwarder
 
-- [ ] 3.1 `ProgressForwarder` (D4, D7, D8): per session a label, a count and a queue; `accept` appends and starts
+- [x] 3.1 `ProgressForwarder` (D4, D7, D8): per session a label, a count and a queue; `accept` appends and starts
   a drain on a virtual thread if none runs; the drain posts `/log` through `Http.post` with the forward timeout,
   logs `progress <session> #<n> <level> -> HTTP <status>` at `INFO`, a failure at `WARN` without the message, the
   message at `DEBUG` only; `end(session)` clears and removes; the cap adds one `WARNING` notice. Unit test with a
   fake poster for order and the cap.
-- [ ] 3.2 The line (D6): label, parts joined by ` - `, control characters to one space, the three length cuts.
+- [x] 3.2 The line (D6): label, parts joined by ` - `, control characters to one space, the three length cuts.
   Unit test with the four scenarios of "The line in ITB's log" and the long message of "The size limit".
-- [ ] 3.3 `ProgressResource` (D3): the four answers in the order of D3; `MessagingResource.finalize` calls
+- [x] 3.3 `ProgressResource` (D3): the four answers in the order of D3; `MessagingResource.finalize` calls
   `end`. Test class `ProgressEndpointTest`: "The progress endpoint", "Events for an unknown or ended session are
   dropped", "A body that is not an event", "The size limit", "Progress can be switched off" (`404`).
-- [ ] 3.4 Test class `ProgressForwardingTest` against `StubItb`: "An event becomes one entry of ITB's session log"
+- [x] 3.4 Test class `ProgressForwardingTest` against `StubItb`: "An event becomes one entry of ITB's session log"
   (the `LogRequest` has the bridge's session id; no reply address, nothing sent), "Events reach ITB in order"
   (fifty numbered events; a second session is served while the first one's `/log` hangs), "A forward that fails
   is dropped" (`403` on the second of three; nothing listening, then a report is still answered `200`), "ITB is
   slow" (three events answered within a second each while `/log` takes five), "A cap on the events of a session".
-- [ ] 3.5 Test "Events never change the result": the TAR delivered for a report after five events (two `WARNING`,
+- [x] 3.5 Test "Events never change the result": the TAR delivered for a report after five events (two `WARNING`,
   one `ERROR`) equals, but for its date, the TAR of the same report in a session without events; an event alone
   produces no `notifyForMessage`.
-- [ ] 3.6 Test "Progress state does not survive a restart" on a store on disk (as `StoreOnDiskTest` restarts):
+- [x] 3.6 Test "Progress state does not survive a restart" on a store on disk (as `StoreOnDiskTest` restarts):
   an event after the restart is answered `204`, forwarded as `[simulator] m`, and the session's file is byte for
   byte the one of before the event.
 
 ## 4. Authentication, loopback, documentation
 
-- [ ] 4.1 `AuthenticationTest` (both tokens set): the two new scenarios of "What stays open". `BearerTokenFilter`
+- [x] 4.1 `AuthenticationTest` (both tokens set): the two new scenarios of "What stays open". `BearerTokenFilter`
   itself is not changed; its comment names the progress endpoint.
-- [ ] 4.2 `LoopbackHostTest`: the scenarios "The sequence lookup", "A progress event to ITB's log" and "The
+- [x] 4.2 `LoopbackHostTest`: the scenarios "The sequence lookup", "A progress event to ITB's log" and "The
   progress URL is passed on as it is".
-- [ ] 4.3 `README.md` and `itb/README.md`: what progress events are, the parameter a simulator declares, the
+- [x] 4.3 `README.md` and `itb/README.md`: what progress events are, the parameter a simulator declares, the
   endpoint and its answers, the settings, the extra `GET` per setup, the one deliberate difference from the Python
   reference adapter (D13), and that ITB's session dashboard does not refresh an open log while the execution page
   does. Verify: `itb/check-public.sh` exits 0 and every command in the new text runs as written.
-- [ ] 4.4 Full build: `mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install` is green;
+- [x] 4.4 Full build: `mvn -B -Dquarkus.container-image.build=false -Dmaven.javadoc.skip=true install` is green;
   record the number of tests next to the 219 of before. Commit.
 
 ## 5. Acceptance

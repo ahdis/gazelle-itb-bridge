@@ -2,6 +2,7 @@ package ch.ahdis.gazelle.itbbridge.gitb;
 
 import ch.ahdis.gazelle.itbbridge.gazelle.SendHandler;
 import ch.ahdis.gazelle.itbbridge.gazelle.SendInputs;
+import ch.ahdis.gazelle.itbbridge.progress.ProgressForwarder;
 import ch.ahdis.gazelle.itbbridge.report.ReportMapper;
 import ch.ahdis.gazelle.itbbridge.session.SessionStore;
 import com.gitb.model.core.AnyContent;
@@ -54,6 +55,9 @@ public class MessagingResource implements MessagingService {
 
     @Inject
     Notifier notifier;
+
+    @Inject
+    ProgressForwarder progress;
 
     @Context
     HttpHeaders headers;
@@ -151,6 +155,8 @@ public class MessagingResource implements MessagingService {
     public void finalize(FinalizeRequest request) {
         if (request != null) {
             sessions.remove(request.getSessionId());
+            // from here on an event for this session is answered 404; what is not yet forwarded is dropped
+            progress.end(request.getSessionId());
             LOG.infof("finalize %s", request.getSessionId());
         }
     }

@@ -1,6 +1,7 @@
 package ch.ahdis.gazelle.itbbridge.gazelle;
 
 import ch.ahdis.gazelle.itbbridge.Http;
+import ch.ahdis.gazelle.itbbridge.progress.ProgressResource;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -41,6 +42,11 @@ public class SimulationClient {
      */
     public String callbackUrl(String sessionId) {
         return stripSlashes(publicUrl) + SimulationCallbackAPI.PATH + "?session=" + sessionId;
+    }
+
+    /** Where a simulator that declares {@code progress_url} posts its events (capability progress-events). */
+    public String progressUrl(String sessionId) {
+        return stripSlashes(publicUrl) + ProgressResource.PATH + "?session=" + sessionId;
     }
 
     public String setupUrl(String simulator, String sessionId) {

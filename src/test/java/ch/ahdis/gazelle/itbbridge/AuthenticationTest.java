@@ -204,6 +204,27 @@ class AuthenticationTest {
     }
 
     @Test
+    void aProgressEventIsTakenWithoutAToken() {
+        String session = initiate();
+        Itb.event(session, Progress.event("m")).then().statusCode(204);
+        await().until(() -> Itb.logged().size() == 1);
+        assertEquals("[simulator] m", Itb.logged().get(0));
+    }
+
+    @Test
+    void aProgressEventWithoutTheSessionIsRefusedWithOrWithoutAToken() throws InterruptedException {
+        String unknown = "no-such-" + UUID.randomUUID();
+        Itb.event(unknown, Progress.event("m")).then().statusCode(404);
+        for (String token : List.of(messagingToken.orElseThrow(), interactionsToken.orElseThrow())) {
+            given().header("Authorization", "Bearer " + token).contentType("application/json")
+                    .queryParam("session", unknown).body(Progress.event("m")).post("/simulation/v1/progress")
+                    .then().statusCode(404);
+        }
+        Thread.sleep(900);
+        assertEquals(0, Stubs.itb.calls().size(), "nothing is forwarded");
+    }
+
+    @Test
     void healthIsAnsweredWithoutAToken() {
         given().get("/q/health/ready").then().statusCode(200).body("status", equalTo("UP"));
         given().get("/q/health/live").then().statusCode(200).body("status", equalTo("UP"));

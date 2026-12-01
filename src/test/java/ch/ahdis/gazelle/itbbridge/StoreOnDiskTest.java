@@ -24,6 +24,7 @@ import static ch.ahdis.gazelle.itbbridge.Itb.in;
 import static io.restassured.RestAssured.given;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -139,6 +140,37 @@ class StoreOnDiskTest {
 
         Itb.report(session, "{\"result\": \"PASSED\"}").then().statusCode(404);
         assertFalse(Files.exists(Path.of(dir.orElseThrow(), session + ".json")));
+    }
+
+    /**
+     * Capability progress-events, requirement "Progress state does not survive a restart": the label and the count
+     * are in memory only, a session loaded from disk still takes events, and an event writes nothing to disk.
+     */
+    @Test
+    void anEventAfterARestartIsForwardedWithTheDefaultLabel() throws IOException {
+        Progress.declared();
+        String session = Itb.initiate();
+        String progressUrl = Progress.setup(session);
+        Itb.receive(session, "c1");
+        assertEquals(204, StubSimulator.postEvent(progressUrl, Progress.event("before")));
+        await().until(() -> Itb.logged().size() == 1);
+        assertEquals("[" + Progress.ROLE + "] before", Itb.logged().get(0));
+        Path file = Path.of(dir.orElseThrow(), session + ".json");
+        byte[] before = Files.readAllBytes(file);
+
+        restart();
+        Arc.container().instance(ch.ahdis.gazelle.itbbridge.progress.ProgressForwarder.class).destroy();
+
+        assertEquals(204, StubSimulator.postEvent(progressUrl, Progress.event("m")));
+        await().until(() -> Itb.logged().size() == 2);
+        StubItb.Call call = Stubs.itb.calls("/log").get(1);
+        assertEquals("[simulator] m", call.body().get("message").asText());
+        assertEquals(session, call.body().get("sessionId").asText());
+        assertArrayEquals(before, Files.readAllBytes(file), "the session's file is unchanged");
+        // the waiting receive is still served
+        Itb.report(session, "{\"result\": \"PASSED\"}").then().statusCode(200);
+        await().until(() -> Stubs.itb.calls("/notifyForMessage").size() == 1);
+        Itb.finalizeSession(session);
     }
 
     /** Requirement "What does not survive": the report was posted to nobody; the session is as last written. */

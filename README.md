@@ -122,10 +122,13 @@ ITB <--notifyForMessage (TAR)---------- bridge <--SimulationReport-------- simul
   the bridge (the operations are served at the root path). From ITB in Docker: `http://host.docker.internal:8161`.
   In the test suite that is the domain parameter `GazelleSimAdapter`, which `itb/deploy-suite.sh` and
   `itb/use-adapter.sh` set.
-- **The bridge to ITB**: `POST {Gitb-Reply-To}/notifyForMessage`, the address ITB sent with `initiate`.
-- **The bridge to a simulator**: the input `simulator` of the `send` step, e.g. `http://127.0.0.1:8081`.
+- **The bridge to ITB**: `POST {Gitb-Reply-To}/notifyForMessage`, the address ITB sent with `initiate`, and
+  `POST {Gitb-Reply-To}/log` for [progress events](#progress-events).
+- **The bridge to a simulator**: the input `simulator` of the `send` step, e.g. `http://127.0.0.1:8081`: setup and
+  resume, and before each setup `GET /simulation/v1/sequences`.
 - **A simulator to the bridge**: the callback `<bridge.public-url>/simulation/v1/report?session=<id>` the bridge
-  hands it with the setup. `bridge.public-url` must be an address the simulator can reach.
+  hands it with the setup, and `<bridge.public-url>/simulation/v1/progress?session=<id>` if its sequence declares
+  `progress_url`. `bridge.public-url` must be an address the simulator can reach.
 
 **A bridge in a container** cannot reach the host's loopback as `127.0.0.1`: there that is the container itself.
 The addresses it is given do name the host's loopback, though: ITB's simulator parameters
@@ -133,8 +136,9 @@ The addresses it is given do name the host's loopback, though: ITB's simulator p
 `bridge.loopback-host` set (`BRIDGE_LOOPBACK_HOST=host.docker.internal` in
 [itb/docker-compose.bridge.yml](itb/docker-compose.bridge.yml)), the bridge sends every request of its own whose
 host is `127.0.0.1`, `localhost` or `[::1]` to that host instead, with scheme, port, path and query as they were, and
-logs the address it calls. That is the simulator's setup and resume and `notifyForMessage`, and nothing else: what
-the bridge passes on stays as it is, so the callback URL (`bridge.public-url`) and a simulation parameter such as
+logs the address it calls. That is the simulator's setup and resume, the sequence lookup, `notifyForMessage` and
+`log`, and nothing else: what the bridge passes on stays as it is, so the callback URL and the progress URL
+(`bridge.public-url`) and a simulation parameter such as
 `http://127.0.0.1:8649/fhir` still name the loopback of the host, where the simulator runs and calls them. The test
 suite, ITB's parameters and the run scripts are therefore the same for the jar, the container and the Python
 adapter. Unset, which is the default, every URL is called as it is.
@@ -145,6 +149,69 @@ typed `FILE` (a binary input), `BOOLEAN` or `TEXT`. Its outputs: `httpStatus`, `
 `AdditionalInstructions`), `simulationId`, `instruction`. A `receive` step gets the report: `result` (as the
 simulator reported it), `sequenceId` and `report` (the SimulationReport JSON). A delegated `interact` step gets
 `completed`.
+
+## Progress events
+
+While a simulation runs, the ITB user sees nothing until the simulator's report arrives. A simulator that supports
+it can say what it observes as it happens, and the bridge shows it in ITB's test session log ("View log") at once.
+Nothing of the Gazelle Simulation Service API changes for this: the simulator declares one more parameter and posts
+to the URL it gets in it. The normative text, which a simulator author can implement against alone, is the
+capability `progress-events` under `openspec/` (requirement *The interface a simulator implements*); in short:
+
+- **The simulator declares** a supported parameter `progress_url` of type `TEXT` (not required, no default) on each
+  sequence that reports progress, in `GET /simulation/v1/sequences`.
+- **The bridge reads the sequences before every setup** (one `GET {simulator}/simulation/v1/sequences`, not cached)
+  and, only for a sequence that declares the parameter, adds it to the setup as the last simulation parameter:
+  `<bridge.public-url>/simulation/v1/progress?session=<session id>`. Every other sequence gets the setup it got
+  before, byte for byte, and so does every sequence when the lookup fails or takes longer than
+  `bridge.progress.lookup-timeout`.
+- **The simulator posts events** to that URL, without a credential:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST 'http://127.0.0.1:8161/simulation/v1/progress?session=<session id>' \
+    -H 'Content-Type: application/json' \
+    -d '{"level": "INFO", "message": "the client assertion is signed with a registered key", "step": "basic token request", "requirement": "iti71-4", "result": "PASS"}'
+  ```
+
+  `level` is `INFO`, `WARNING` or `ERROR` and `message` a string that is not blank; `step`, `requirement` and
+  `result` (`PASS`, `FAIL`, `MANUAL`, `SKIPPED`, `NOT_GRADED`) are optional. A message is shown to the ITB user and
+  must not carry a secret.
+
+| Answer | When (checked in this order) |
+|---|---|
+| `404` | the session is not known: never created, or ended by ITB's `finalize`; and always with `bridge.progress.enabled=false` |
+| `413` | the body is larger than 8192 bytes |
+| `400` | the body is not a JSON object, `level` is not one of the three, or `message` is missing, not a string or blank |
+| `204` | otherwise, at once and before the event is forwarded |
+
+A session takes events until ITB finalizes it, so an event that a simulator posts right after its report is still
+taken; `404` comes only after `finalize`. Each event becomes one entry of ITB's log,
+`POST {Gitb-Reply-To}/log` with the bridge's session id, the event's level and one line:
+
+```
+[ch-iua-authorization-server] basic token request - iti71-4 PASS - the client assertion is signed with a registered key
+```
+
+The label is the name of the sequence's first simulated role (`simulator` when it has none, and after a restart of
+the bridge: progress state is in memory only). A line break in any part becomes a space; the message is cut to 500
+characters, step and requirement to 100. The entries of one session reach ITB in the order the bridge took them;
+one that ITB does not take within `bridge.progress.forward-timeout` is logged without its text and dropped, never
+retried. At most `bridge.progress.max-events` events of a session are forwarded, then one notice says that the rest
+is not shown. **An event never changes a result**: the simulator's SimulationReport is the only verdict, and a TAR
+is the same with and without events.
+
+The bridge logs `sequence lookup …` per setup and `progress <session> #<n> <level> -> HTTP <status>` per entry;
+`-Dquarkus.log.category.\"ch.ahdis.gazelle.itbbridge.progress\".level=DEBUG` adds each line's text.
+
+Two things to know on ITB's side (1.30.0): the log dialog opened from the test's **execution page** shows new
+entries as they come, while the one opened from the administrator's *session dashboard* shows what was there when
+it was opened, so reopen it there. And ITB answers `/log` with `204` also for a session id it does not know, so the
+bridge's `-> HTTP 204` says that ITB took the entry, not that it showed it.
+
+The Python reference adapter does not forward progress: it never sends `progress_url`, so a simulator behaves
+towards it as one that knows no such parameter. This is the one difference between the two adapters that is
+deliberate and that the net exercises; it shows in session log lines only, which the summaries of `itb/run-net.sh`
+never contained.
 
 ## The interaction relay
 
@@ -283,6 +350,9 @@ curl -s -i http://127.0.0.1:8161/interactions       # 401, WWW-Authenticate: Bea
   - the simulator callback, `POST /simulation/v1/report?session=<id>`. A simulator posts to the callback URL it was
     given and has no credentials to send. What guards it is the session id in the URL: a random UUID that only
     the simulator of that session was given. Who knows it can post one report for that one session.
+  - the progress endpoint, `POST /simulation/v1/progress?session=<id>` ([Progress events](#progress-events)), for
+    the same reason and guarded the same way. It is no weaker than the callback: with a session id one can add
+    labelled, length-limited log lines, at most `bridge.progress.max-events` of them, and never change a result.
   - `/q/health/live` and `/q/health/ready`.
 - The run scripts in `itb/` send the tokens when `BRIDGE_INTERACTIONS_TOKEN` or `BRIDGE_MESSAGING_TOKEN` is in
   their environment ([itb/README.md](itb/README.md#the-tokens)).
@@ -311,12 +381,16 @@ belongs in the environment only.
 | `quarkus.http.host` | `127.0.0.1` | bind address; without the tokens there is no authentication on either API, so loopback by default. The image sets `0.0.0.0` |
 | `quarkus.http.port` | `8161` | |
 | `bridge.public-url` | `http://127.0.0.1:${quarkus.http.port}` | how a simulator reaches the bridge for its callback; a trailing `/` is removed |
-| `bridge.loopback-host` | none | for a bridge in a container: the host at which the bridge's own calls to `127.0.0.1`, `localhost` or `[::1]` are made instead (simulator setup and resume, `notifyForMessage`); what is passed on (callback URL, simulation parameters) is not rewritten. Unset: every URL as it is |
+| `bridge.loopback-host` | none | for a bridge in a container: the host at which the bridge's own calls to `127.0.0.1`, `localhost` or `[::1]` are made instead (simulator setup and resume, the sequence lookup, `notifyForMessage`, `log`); what is passed on (callback URL, progress URL, simulation parameters) is not rewritten. Unset: every URL as it is |
 | `bridge.default-timeout-seconds` | `120` | `timeoutSeconds` of a setup whose step gives none |
 | `bridge.simulator.request-timeout` | `30s` | how long a simulator may take to answer setup or resume |
 | `bridge.notify-delay` | `500ms` | `notifyForMessage` is sent this long after a receive and a report were paired |
 | `bridge.store.dir` | none | the directory of the [sessions on disk](#sessions-over-a-restart); unset, sessions are in memory. The image sets `/var/lib/gazelle-itb-bridge` |
 | `bridge.store.max-age` | `24h` | sessions on disk created longer ago are removed when the bridge starts |
+| `bridge.progress.enabled` | `true` | [progress events](#progress-events); `false`: no sequence lookup before a setup, no `progress_url`, and `404` on the endpoint |
+| `bridge.progress.max-events` | `500` | at most this many events of one session are forwarded to ITB's log; one notice says that the rest is not shown |
+| `bridge.progress.lookup-timeout` | `3s` | how long `GET <simulator>/simulation/v1/sequences` may take before a setup; without an answer the setup is sent without `progress_url` |
+| `bridge.progress.forward-timeout` | `5s` | how long ITB may take for one log entry before it is dropped |
 | `bridge.interactions.token` | none | the bearer token of `/interactions`; unset or empty, no [authentication](#authentication) there |
 | `bridge.messaging.token` | none | the bearer token of the seven GITB operations; unset or empty, no authentication there |
 

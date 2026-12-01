@@ -14,6 +14,90 @@ session created by `initiate` (capability `simulation-messaging`). "Event" is th
 
 ## ADDED Requirements
 
+### Requirement: The interface a simulator implements
+
+The bridge SHALL offer a simulator exactly the interface of the scenarios below, which together are the whole of
+it: a simulator author needs no other document. The requirements after this one say how the bridge keeps each
+part. `<sessionId>` is everywhere the bridge's session id, the one in the `callback` URL of the same setup, and
+never ITB's own test session id.
+
+#### Scenario: Declaring the parameter
+
+- **WHEN** a simulator lists, in `GET /simulation/v1/sequences`, a supported parameter with `name` = `progress_url`
+  and `type` = `TEXT` on a sequence (it should declare it with `required` = `false` and no default value)
+- **THEN** the bridge offers progress for that sequence and for no other, and a client that does not know the
+  parameter (Maestro, another adapter) never sends it
+
+#### Scenario: The URL a simulator receives
+
+- **WHEN** the bridge sets up such a sequence
+- **THEN** `simulationParameters` of the setup carries
+  `{"name": "progress_url", "value": "<bridge>/simulation/v1/progress?session=<sessionId>", "type": "TEXT"}`, a URL
+  the simulator uses as it is, for this simulation only
+
+#### Scenario: The event
+
+- **WHEN** a simulator sends `POST <progress_url>` with a JSON object in UTF-8 of at most 8192 bytes as the body,
+  with the fields of the table, without a credential and with any `Content-Type` (`application/json` is the one to
+  send)
+- **THEN** the event is taken and answered `204` without a body; any other field is ignored
+
+| Field | | Value |
+|---|---|---|
+| `level` | required | the string `INFO`, `WARNING` or `ERROR` |
+| `message` | required | a string that is not blank; shown as one line, up to 500 characters; it is shown to the ITB user and must not carry a secret |
+| `step` | optional | a string: the simulator's name for what it is doing; shown up to 100 characters |
+| `requirement` | optional | a string: the id of the requirement the event is about; shown up to 100 characters |
+| `result` | optional | the string `PASS`, `FAIL`, `MANUAL`, `SKIPPED` or `NOT_GRADED` |
+
+#### Scenario: The answers
+
+- **WHEN** a simulator posts to its `progress_url`
+- **THEN** the answer is the first row of the table that applies; `204` says that the bridge took the event, not
+  that ITB showed it, so a simulator should not wait for the answer to go on with its work, should not retry, and
+  may ignore every status; after a `404` it can stop sending for that simulation
+
+| Status | When |
+|---|---|
+| `404` | the session is not known: never created, or ended by ITB's `finalize`; also when the bridge runs with progress switched off |
+| `413` | the body is larger than 8192 bytes |
+| `400` | the body is not a JSON object, `level` is not one of the three, or `message` is missing, not a string or blank |
+| `204` | otherwise |
+
+#### Scenario: Until when events are taken
+
+- **WHEN** a simulator posts an event after its report and before ITB has sent `finalize` (ITB sends it when the
+  test session has ended, after the report was delivered)
+- **THEN** the answer is `204` and the event is shown like any other; `404` comes only after `finalize`
+
+#### Scenario: Order
+
+- **WHEN** a simulator posts its events one after the other, each after the previous one was answered
+- **THEN** ITB's log shows them in that order; of events posted at the same time the bridge keeps the order in
+  which it took them
+
+#### Scenario: The result
+
+- **WHEN** a simulator posts events of any level and result, or none, because it was given no `progress_url`
+- **THEN** the `SimulationReport` it sends to the `callback` is the only result, and it is the same report in both
+  cases
+
+#### Scenario: What ITB receives
+
+- **WHEN** the bridge has taken an event
+- **THEN** it sends `POST {Gitb-Reply-To}/log` with `{"sessionId": "<sessionId>", "level": "<level>",
+  "message": "<line>"}` (`rest/gitb_client.json`, `LogRequest`), where the line is
+  `[<label>] <step> - <requirement> <result> - <message>` without the parts that are absent
+
+#### Scenario: A simulator written against this requirement
+
+- **WHEN** a simulator declares `progress_url` (`TEXT`) on the sequence `S`, is set up for `S` through the bridge,
+  posts `{"level": "INFO", "message": "token request received", "step": "token request"}` to the URL it was
+  given, then its report to the callback, then `{"level": "INFO", "message": "graded", "requirement": "r-1",
+  "result": "PASS"}` to the same URL
+- **THEN** both posts are answered `204`, ITB's session log shows `[<label>] token request - token request
+  received` and then `[<label>] r-1 PASS - graded`, and the test step gets the TAR of the report alone
+
 ### Requirement: Progress is offered only to a sequence that declares it
 
 Before a setup (`SimulationAPI.setup`), the bridge SHALL read the simulator's sequences with
@@ -132,6 +216,11 @@ for it. Events of a session that are not yet forwarded when it ends SHALL be dro
 
 - **WHEN** a simulator posts an event with a `session` the bridge never created
 - **THEN** the answer is `404` and ITB's callback receives nothing
+
+#### Scenario: After the report and before finalize
+
+- **WHEN** the simulator has posted its report, ITB has not yet sent `finalize`, and the simulator posts an event
+- **THEN** the answer is `204` and the event is forwarded to ITB's log
 
 #### Scenario: After finalize
 

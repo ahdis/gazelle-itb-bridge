@@ -235,6 +235,54 @@ export async function stepReport(page, stepTitle) {
   return { text, dialog };
 }
 
+/**
+ * Open the session log of the running test ("View log" on the execution page) and leave it open. ITB appends to
+ * this dialog while the session runs; the same dialog opened from the session dashboard does not refresh.
+ */
+export async function openLog(page) {
+  await page.locator('button:has-text("View log")').first().click();
+  await page.locator('app-session-log-modal').waitFor({ timeout: 15000 });
+  await page.waitForTimeout(1000);
+}
+
+/**
+ * The lines of the open session log. The dialog is an editor that draws only the lines in view, so the text is
+ * taken from the editor itself, and from the page only if that is not there.
+ */
+export async function logLines(page) {
+  const text = await page.evaluate(() => {
+    const editor = document.querySelector('app-session-log-modal .CodeMirror');
+    if (editor && editor.CodeMirror) return editor.CodeMirror.getValue();
+    const dialog = document.querySelector('app-session-log-modal');
+    return dialog ? dialog.innerText : '';
+  });
+  return text.split('\n').map(line => line.trimEnd()).filter(line => line.length > 0);
+}
+
+/**
+ * The progress entries among log lines: those whose message begins with a simulator label, "[<label>] ", after
+ * ITB's own "[<time>] <LEVEL> - ". Each as { label, text }, text being the line after the label.
+ */
+export function progressEntries(lines) {
+  const entries = [];
+  for (const line of lines) {
+    const message = line.replace(/^\[[^\]]*\]\s+[A-Z]+\s+-\s+/, '');
+    const match = /^\[([^\]]+)\] (.*)$/.exec(message);
+    if (match && message !== line) entries.push({ label: match[1], text: match[2] });
+  }
+  return entries;
+}
+
+export async function closeLog(page) {
+  await page.locator('app-session-log-modal .modal-footer button').last().click();
+  await page.waitForTimeout(800);
+}
+
+/** Whether the session has ended: its report can be downloaded. */
+export async function ended(page) {
+  return page.locator('button:has-text("Download report")').first().isEnabled();
+}
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -85,6 +85,17 @@ public final class Itb {
                 .post("/simulation/v1/report");
     }
 
+    /** Plays a simulator that reports progress: posts an event to the bridge's progress endpoint. */
+    public static Response event(String sessionId, String body) {
+        return given().contentType("application/json").queryParam("session", sessionId).body(body)
+                .post("/simulation/v1/progress");
+    }
+
+    /** The messages of the log entries ITB's callback has received so far, in order of arrival. */
+    public static List<String> logged() {
+        return Stubs.itb.calls("/log").stream().map(call -> call.body().path("message").asText()).toList();
+    }
+
     /** GET /interactions: the pending interactions of all sessions. */
     public static JsonNode interactions() {
         Response response = given().get("/interactions");
