@@ -23,19 +23,19 @@ scripts live in the scratchpad; one test case per question, run against a Hello 
 and looked at in the UI. Results and screenshots' descriptions go to `probe.md` in this change's folder (not to
 `acceptance.md`, which the other change is still writing); task 5.4 carries them into `acceptance.md`.
 
-- [ ] 1.1 Names and lanes: a suite with a SUT actor *Probe Client* and a simulated actor `Sim` with
+- [x] 1.1 Names and lanes: a suite with a SUT actor *Probe Client* and a simulated actor `Sim` with
   `hidden="true"`, a test case with `<gitb:actor id="Sim" role="SIMULATED" name="Probe simulator (B)"/>` and an
   `interact with="ProbeClient"`. Record with a screenshot: does the lane read *Probe simulator (B)*; is `Sim`
   offered when creating a conformance statement; what the USER lane reads with `with` and without it, and with
   `userName` set. Decide D2 (per test case name, or the fallback) and D4, and write the decision and the
   screenshot names into design.md's D2 and D4.
-- [ ] 1.2 Arrows: in the same suite, `btxn`, `send` and `etxn` with `from="Sim" to="Sim"`; a `receive` with
+- [x] 1.2 Arrows: in the same suite, `btxn`, `send` and `etxn` with `from="Sim" to="Sim"`; a `receive` with
   `from="Sim" to="ProbeClient"`; and a `receive` with `from="ProbeClient" to="Sim"`. Record whether the deploy
   accepts each one (its validation report), whether the session runs, and how each step is drawn. Then run a
   failing report (Hello Gazelle with a sequence that FAILS, or the bridge's stub through `TestSuiteTest`'s data if
   none) and record whether the `receive` turns red and lists its items. Decide D3 (self-arrow or *Test bed* actor;
   the direction of the report's step for (C), (D), the RP simulator and mCSD) and record it in design.md's D3.
-- [ ] 1.3 REST answers: `PUT /api/rest/actor` for an actor that exists, `PUT /api/rest/conformance/{system}/{actor}`
+- [x] 1.3 REST answers: `PUT /api/rest/actor` for an actor that exists, `PUT /api/rest/conformance/{system}/{actor}`
   for a statement that exists, a deploy with `updateSpecification: true` that renames an existing actor, and how
   to read whether an actor or statement exists (`GET` operations listed at `GET /api/rest`). Record the status
   codes and bodies in `probe.md`, as D5's input.
@@ -46,7 +46,8 @@ and looked at in the UI. Results and screenshots' descriptions go to `probe.md` 
   renamed, the simulated actor as decided in 1.1). `TestSuiteTest`: each test case has exactly one SUT actor, the
   one of the table, and one simulated actor; no lane is named *System under test* or *Gazelle simulator*. Verify:
   `mvn test` fails on the old test cases with a message naming them.
-- [ ] 2.2 The nine test cases: SUT actor, simulator name, `with` on every `interact`, the control calls and the
+- [ ] 2.2 The nine test cases: SUT actor, simulator name, `with` on every `interact`, `userName` where there is an
+  `interact` (D4), the control calls and the
   report's step as decided in 1.2, and the report's `desc` naming the exchange and the simulator (requirements
   "Each test case names the actors it shows" and "The diagram follows the real traffic"). Sequences, inputs,
   variables and dialog fields unchanged. `TestSuiteTest`: for each test case, the `from`/`to` of its report's step
@@ -64,8 +65,8 @@ and looked at in the UI. Results and screenshots' descriptions go to `probe.md` 
   `ITB_SPECIFICATION=nope` creates nothing (requirement "Deploying the suite to an existing ITB", all scenarios).
 - [ ] 3.2 Each run script starts its test cases under their actor (requirement "A test case starts under its
   actor"): `run-gazelle-sim.sh` per test case, `run-mcsd.sh`, `run-iua-person.sh`, `run-timeout.sh`,
-  `run-iua-as.sh`, `run-iua-rs.sh`, `run-oidc-idp.sh`, `run-oidc-rp.sh`. Verify: a test case started under another
-  actor's key is refused by ITB (record the answer), and each script's header names its actor variable.
+  `run-iua-as.sh`, `run-iua-rs.sh`, `run-oidc-idp.sh`, `run-oidc-rp.sh`. Verify: each script's header names its
+  actor variable, and a script given a wrong actor key fails with ITB's 506 (probe.md, 1.3) and says so.
 - [ ] 3.3 `setup-itb.sh` on a throwaway ITB (own `COMPOSE_PROJECT_NAME` and ports, removed afterwards), scenario
   "From nothing to a passing run". Verify: `TEST_CASES=helloGazelle itb/run-gazelle-sim.sh` against it ends with
   SUCCESS, and its system has seven statements.

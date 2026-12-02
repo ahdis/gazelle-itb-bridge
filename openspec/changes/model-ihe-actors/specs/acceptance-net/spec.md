@@ -116,9 +116,10 @@ configurable, and the ports SHALL be published on loopback only.
 
 ### Requirement: Each test case names the actors it shows
 
-Each test case SHALL show its simulated actor under the simulator's name and role, and each `interact` SHALL be
-bound to the test case's SUT actor (`UserInteraction`, attribute `with`), so that ITB's diagram names the system
-under test, the person acting for it and the simulator:
+Each test case SHALL show its simulated actor under the simulator's name and role (`TestRole`, attribute `name`).
+Each `interact` SHALL be bound to the test case's SUT actor (`UserInteraction`, attribute `with`), and a test case
+with an `interact` SHALL name the person's lane *Person at the &lt;SUT actor's name&gt;* (`Roles`, attribute
+`userName`). ITB's diagram then names the system under test, the person acting for it and the simulator:
 
 | Test case | Simulated actor shown as |
 |---|---|
@@ -136,13 +137,19 @@ No lane of any test case SHALL be named *System under test* or *Gazelle simulato
 
 - **WHEN** a vendor opens `iuaHcpTokenPerson` in ITB's user interface
 - **THEN** the diagram's lanes read *Authorization Server simulator (B)*, *SUT* with *CH:IUA Authorization Client*,
-  *USER* with *CH:IUA Authorization Client*, and the test engine
+  *USER* with *Person at the CH:IUA Authorization Client*, and *Test Engine*
 
 #### Scenario: A test case without a person
 
 - **WHEN** a vendor opens `iuaAsHcpBasicToken`
 - **THEN** the diagram has a lane *Client simulator (C)* and a SUT lane *CH:IUA Authorization Server*, and its
-  dialog *Name the Authorization Server under test* is drawn in a USER lane of the same actor
+  dialog *Name the Authorization Server under test* is drawn in a USER lane *Person at the CH:IUA Authorization
+  Server*
+
+#### Scenario: A test case without a dialog
+
+- **WHEN** a vendor opens `mcsdDirectory`
+- **THEN** the diagram has no USER lane
 
 ### Requirement: The diagram follows the real traffic
 

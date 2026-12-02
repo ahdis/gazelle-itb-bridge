@@ -19,7 +19,8 @@ See proposal.md, *Why*. Current state (all **verified** by reading the files at 
   definition.
 
 What the TDL schema of `gitb-types-specs` 1.30.0 allows (**verified** in `schema/gitb_core.xsd` and
-`schema/gitb_tdl.xsd`). How ITB 1.30.0 draws each of these is **not verified yet**; that is task group 1.
+`schema/gitb_tdl.xsd`). How ITB 1.30.0 draws each of these was **verified live** on a throwaway instance in task group
+1; the results are in [probe.md](probe.md).
 
 - `TestRole` (a test case's `<actor>`) has an optional `name` beside `id`, `role` and `displayOrder`.
 - `Roles` (a test case's `<actors>`) has `userName`, `engineName`, `adminName` and their display orders.
@@ -60,11 +61,12 @@ tested as, and the conformance statement would still read *System under test*.
 `GazelleSimulator` stays the one simulated actor of the suite. Each test case names it for its role with
 `TestRole name`, for example `<gitb:actor id="GazelleSimulator" role="SIMULATED" name="Authorization Server
 simulator (B)"/>`. The suite's actor is marked `hidden="true"` so that ITB does not offer it as an actor for a
-conformance statement. Whether ITB already treats a simulated actor that way is checked in task 1.1.
+conformance statement.
 
-*Fallback* if ITB 1.30.0 ignores `TestRole name` in the diagram: one hidden simulated actor per simulator in
-the suite (`IuaAsSimulatorB`, `IuaClientSimulatorC`, …), each named in `Actor/name`. Same diagram, seven more actors
-in the specification.
+**Verified** (probe.md, 1.1): ITB 1.30.0 draws the lane with the test case's `name`, and the suite's name appears
+nowhere. A hidden actor is not offered on *Create statements*, but the REST API still creates a statement for it if
+asked, so no script asks. The fallback considered before the probe, one hidden simulated actor per simulator, is
+not needed.
 
 ### D3. Control calls on the simulator's lane; the report's step as the graded exchange
 
@@ -78,13 +80,12 @@ in the specification.
 - Where no vendor system takes part (`helloGazelle`, `iuaHcpTokenSelfTest`), the report's step is also on the
   simulator's lane.
 
-*Fallbacks*, decided in task 1.2 from what ITB 1.30.0 accepts and draws:
-
-- If ITB rejects or does not draw `from` = `to`, a third, hidden simulated actor *Test bed* takes the control
-  calls (`from="TestBed" to="GazelleSimulator"`), drawn next to the test engine.
-- If ITB rejects a `receive` from a simulated actor to the SUT actor, as needed for (C), (D), the RP simulator and
-  mCSD, those report steps are drawn from the SUT to the simulator. The label still names the exchange and who
-  sends it (*(D)'s ITI-67 searches to your Resource Server, graded by (D)*).
+**Verified** (probe.md, 1.2): the deploy accepts `from` = `to` and a `receive` from the simulated actor to the
+SUT actor without a warning. ITB draws the first as a loop on the simulator's lane and the second as an arrow from
+the simulator to the SUT. On a FAILED report that arrow is the first red step and carries the bridge's error items;
+the verify after it is red too. Two fallbacks were considered before the probe: a hidden *Test bed* actor for the
+control calls, and report steps drawn from SUT to simulator whatever the traffic's direction. Neither is
+needed.
 
 *Alternative.* Make setup and resume processing steps (`process` with a GITB processing service). They would then
 be drawn on the test engine's lane, but the bridge would need a second service type. This is out of scope, since
@@ -92,20 +93,34 @@ the bridge stays unchanged.
 
 ### D4. The USER lane
 
-Every `interact` gets `with="<the test case's SUT actor id>"`. `Roles userName` and `engineName` stay unset, unless
-task 1.1 shows that ITB then writes something other than the actor's name. In that case `userName` is set to the
-SUT actor's name. Merging the USER lane into the SUT lane is not possible in TDL (**inferred** from the schema:
-`interact` has no form without a USER lane).
+Every `interact` gets `with="<the test case's SUT actor id>"`. A test case with an `interact` sets `Roles
+userName` to *Person at the &lt;SUT actor's name&gt;*, for example *Person at the CH:IUA Authorization Client*.
+`engineName` stays unset, so the lane reads *Test Engine*.
+
+**Verified** (probe.md, 1.1): without `userName` the USER lane carries the SUT actor's name. That is the doubled
+*System under test* of the original screenshot, and the actor's own name would only double *CH:IUA Authorization
+Client* instead. `with` changes nothing with one SUT actor, but makes the binding explicit. A test case without an
+`interact` has no USER lane. Merging the USER lane into the SUT lane is not possible: an `interact` is always drawn
+from the engine to the USER lane (**verified** in the diagrams).
 
 ### D5. Actors and statements by the scripts
 
 `deploy-suite.sh` creates each missing SUT actor before the deploy (`PUT /api/rest/actor` with `identifier`, `name`,
 `specification`, `apiKey`), so that the deploy matches them by id instead of creating them with generated keys. It
 creates each missing statement after the deploy (`PUT /api/rest/conformance/{system}/{actor}`, organisation key).
-Both checks look before they write, because the deploy and the setup run again on an existing ITB. How ITB answers
-an existing actor or statement (`PUT` on an existing domain parameter answers 523) is found in task 1.3, and the
-script handles the answer it finds. `setup-itb.sh` reuses the same step. `MaestroSUT`'s name is updated by the
-deploy from the suite (`updateSpecification: true`, as today), which task 1.3 confirms.
+Both checks look before they write, because the deploy and the setup run again on an existing ITB.
+`setup-itb.sh` reuses the same step.
+
+**Verified** (probe.md, 1.3):
+
+- An actor exists when `GET /actor/{key}` answers 200; it is missing on 400 with `error_code` 504. A second `PUT
+  /actor` with the same identifier answers 400 with 520.
+- A statement exists when `GET /conformance/{system}` lists the pair. A second `PUT` answers 400 with 514.
+- The script treats 520 and 514 as "exists" too.
+- An actor created before the deploy keeps its key, and the deploy renames it from the suite
+  (`updateSpecification: true`), so `MaestroSUT` becomes *Demo (no system under test)* without a call of its own.
+- A test case started under an actor that is not its SUT actor is refused with 400 and 506 ("could not be
+  found").
 
 Each run script gets the key of its test cases' actor. `run-gazelle-sim.sh` keeps `gzl-actor` for the demo test
 cases. `run-iua-person.sh` and `run-timeout.sh` use `gzl-actor-iua-client`, and so on. `env.sh` holds a
@@ -113,8 +128,10 @@ cases. `run-iua-person.sh` and `run-timeout.sh` use `gzl-actor-iua-client`, and 
 
 ### D6. The walkthrough
 
-`lib.mjs` opens the statement by the actor's name. ITB lists statements as *specification – actor*, so the actor's
-name is enough within one specification. `ITB_UI_SPECIFICATION` stays for a vendor with several specifications.
+`lib.mjs` opens the statement by the actor's name. **Verified** (probe.md, 1.1): a specification with
+several actors is listed as its name with one row per actor under it, so the actor's name is enough within one
+specification. As long as the specification had one actor, ITB listed only the specification's name. That is what
+`lib.mjs` clicks today, and it changes with this change. `ITB_UI_SPECIFICATION` stays for a vendor with several specifications.
 Each part passes the actor of its test case.
 
 ## Differences from the Python adapter
@@ -124,11 +141,9 @@ None. The adapters see the same calls, because actor ids do not reach a messagin
 
 ## Risks / Trade-offs
 
-- [ITB draws `from` = `to` as nothing, or puts self-arrows in the wrong place] → The D3 fallback to a *Test bed*
-  actor; decided once, in task 1.2, before any test case is edited.
-- [`hidden="true"` on the simulated actor hides it from the diagram too] → Task 1.1 checks it. Without `hidden`, a
-  simulated actor offered for a statement is harmless (no test case has it as SUT) but confusing. In that case it
-  is left unhidden and noted in `itb/README.md`.
+- [A script, or a person over the REST API, creates a statement for the hidden simulated actor] → ITB accepts it
+  (probe.md). The statement lists no test case and is harmless. `deploy-suite.sh` creates statements only for the
+  SUT actors of the table.
 - [An existing ITB has statements under `MaestroSUT` for test cases that move to a new actor] → Their old sessions
   stay listed under the demo statement. New runs go to the new statement. This is noted in `acceptance.md` and the
   README. No data is deleted.

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite id="probeActors" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata><gitb:name>Probe actors</gitb:name><gitb:version>1.0</gitb:version></metadata>
+	<actors>
+		<gitb:actor id="ProbeClient"><gitb:name>Probe Client</gitb:name></gitb:actor>
+		<gitb:actor id="ProbeServer"><gitb:name>Probe Server</gitb:name></gitb:actor>
+		<gitb:actor id="Sim" hidden="true"><gitb:name>Gazelle simulator</gitb:name></gitb:actor>
+	</actors>
+	<testcase id="pNames"/>
+	<testcase id="pUserName"/>
+	<testcase id="pReverse"/>
+	<testcase id="pFail"/>
+</testsuite>

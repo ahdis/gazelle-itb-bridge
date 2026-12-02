@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testcase id="pFail" xmlns="http://www.gitb.com/tdl/v1/" xmlns:gitb="http://www.gitb.com/core/v1/">
+	<metadata><gitb:name>Probe 4: failing report on the reverse arrow</gitb:name><gitb:version>1.0</gitb:version></metadata>
+	<actors>
+		<gitb:actor id="ProbeServer" role="SUT"/>
+		<gitb:actor id="Sim" role="SIMULATED" name="Probe checker (D)"/>
+	</actors>
+	<variables><var name="skip" type="boolean"><value>false</value></var></variables>
+	<steps>
+
+		<btxn from="Sim" to="Sim" txnId="t1" handler="$DOMAIN{GazelleSimAdapter}" handlerApiType="REST"/>
+		<send id="setup" stopOnError="true" desc="Set up (self-arrow on the simulator's lane)" from="Sim" to="Sim" txnId="t1">
+			<input name="simulator">$DOMAIN{ProbeStub}</input>
+			<input name="sequenceId">'EPR mCSD ITI-130 Directory - Add Update and Delete a PractitionerRole'</input>
+			
+		</send>
+		
+		<receive id="report" desc="Simulator to server: graded exchange (fails)" from="Sim" to="ProbeServer" txnId="t1"/>
+		<etxn txnId="t1"/>
+		<verify handler="StringValidator" desc="Check that the simulator reported PASSED">
+			<input name="actual">$report{result}</input>
+			<input name="expected">'PASSED'</input>
+		</verify>
+	</steps>
+</testcase>
